@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { useResume } from '../hooks/useResume';
+import { analytics } from '../services/analytics';
 
 interface ChatMessage {
   id: string;
@@ -378,8 +380,8 @@ const getContextualSuggestions = (history: ChatMessage[]): QuestionSuggestion[] 
 
 export const MayuAiAssistant: React.FC<MayuAiAssistantProps> = ({
   onNavigateSection,
-  onOpenResume,
 }) => {
+  const { resumeViewUrl } = useResume();
   const [isOpen, setIsOpen] = useState<boolean>(false);
   const [isMinimized, setIsMinimized] = useState<boolean>(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -542,12 +544,12 @@ I am your personal AI guide to **Mayur H R's portfolio**. Ask me anything about 
     }
   };
 
+  const isResumeAction = (hash: string) =>
+    hash === '#open-resume' || hash === '#view-resume' || hash === '#resume-modal';
+
   const handleLinkClick = (hash: string) => {
-    if (hash === '#open-resume' || hash === '#view-resume' || hash === '#resume-modal') {
-      setIsMinimized(true);
-      if (onOpenResume) {
-        onOpenResume();
-      }
+    if (isResumeAction(hash)) {
+      analytics.trackResumeView();
       return;
     }
 
@@ -668,7 +670,36 @@ I am your personal AI guide to **Mayur H R's portfolio**. Ask me anything about 
       const label = match[1];
       const url = match[2];
 
-      if (url.startsWith('#')) {
+      if (isResumeAction(url)) {
+        parts.push(
+          <a
+            key={`link_${match.index}`}
+            href={resumeViewUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={() => analytics.trackResumeView()}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '4px',
+              padding: '2px 8px',
+              margin: '0 2px',
+              borderRadius: '6px',
+              backgroundColor: 'rgba(99, 102, 241, 0.22)',
+              border: '1px solid rgba(99, 102, 241, 0.45)',
+              color: '#93c5fd',
+              fontSize: '0.8rem',
+              fontWeight: 600,
+              cursor: 'pointer',
+              textDecoration: 'none',
+              transition: 'all 0.15s ease',
+            }}
+          >
+            <span>{label}</span>
+            <i className="fas fa-arrow-right" style={{ fontSize: '10px' }}></i>
+          </a>
+        );
+      } else if (url.startsWith('#')) {
         parts.push(
           <button
             key={`link_${match.index}`}
@@ -988,17 +1019,32 @@ I am your personal AI guide to **Mayur H R's portfolio**. Ask me anything about 
           const actList = parsed as ActionItemData[];
           elements.push(
             <div key={`actions_${match.index}`} className="mayu-actions-row">
-              {actList.map((action, ai) => (
-                <button
-                  key={ai}
-                  type="button"
-                  className="mayu-action-btn"
-                  onClick={() => handleLinkClick(action.action)}
-                >
-                  {action.icon && <i className={action.icon} style={{ fontSize: '11px' }}></i>}
-                  <span>{action.label}</span>
-                </button>
-              ))}
+              {actList.map((action, ai) =>
+                isResumeAction(action.action) ? (
+                  <a
+                    key={ai}
+                    href={resumeViewUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="mayu-action-btn"
+                    style={{ textDecoration: 'none' }}
+                    onClick={() => analytics.trackResumeView()}
+                  >
+                    {action.icon && <i className={action.icon} style={{ fontSize: '11px' }}></i>}
+                    <span>{action.label}</span>
+                  </a>
+                ) : (
+                  <button
+                    key={ai}
+                    type="button"
+                    className="mayu-action-btn"
+                    onClick={() => handleLinkClick(action.action)}
+                  >
+                    {action.icon && <i className={action.icon} style={{ fontSize: '11px' }}></i>}
+                    <span>{action.label}</span>
+                  </button>
+                )
+              )}
             </div>
           );
         }

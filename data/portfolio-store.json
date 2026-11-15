@@ -1092,7 +1092,7 @@
     "updatedAt": "2026-11-15T11:13:09.985Z",
     "fileName": "Mayur_HR_resume.pdf"
   },
-  "lastUpdated": "2026-11-15T11:24:30.523Z",
+  "lastUpdated": "2026-11-15T11:34:05.710Z",
   "qualifications": [
     {
       "id": "qual_001",
@@ -4497,6 +4497,79 @@
       "targetType": "resume",
       "deviceCategory": "desktop",
       "referrer": "aistudio.google.com",
+      "metadata": {},
+      "isTest": false
+    },
+    {
+      "id": "evt_1794742286361_exqmr6",
+      "eventType": "section_view",
+      "visitorId": "vid_mwhp7573_8e44ppan",
+      "sessionId": "sid_mwhp7573_wtjlscpu",
+      "timestamp": "2026-11-15T11:31:26.361Z",
+      "targetId": "contact",
+      "targetType": "section",
+      "deviceCategory": "desktop",
+      "referrer": "aistudio.google.com",
+      "metadata": {},
+      "isTest": false
+    },
+    {
+      "id": "evt_1794742288909_xr1cv0",
+      "eventType": "engagement_heartbeat",
+      "visitorId": "vid_mwhp7573_8e44ppan",
+      "sessionId": "sid_mwhp7573_wtjlscpu",
+      "timestamp": "2026-11-15T11:31:28.909Z",
+      "deviceCategory": "desktop",
+      "referrer": "aistudio.google.com",
+      "engagementSeconds": 18,
+      "metadata": {},
+      "isTest": false
+    },
+    {
+      "id": "evt_1794742383256_tcp0gi",
+      "eventType": "engagement_heartbeat",
+      "visitorId": "vid_mwhp7573_8e44ppan",
+      "sessionId": "sid_mwhp7573_wtjlscpu",
+      "timestamp": "2026-11-15T11:33:03.256Z",
+      "deviceCategory": "desktop",
+      "referrer": "aistudio.google.com",
+      "engagementSeconds": 23,
+      "metadata": {},
+      "isTest": false
+    },
+    {
+      "id": "evt_1794742413082_076dim",
+      "eventType": "engagement_heartbeat",
+      "visitorId": "vid_mwhp7573_8e44ppan",
+      "sessionId": "sid_mwhp7573_wtjlscpu",
+      "timestamp": "2026-11-15T11:33:33.082Z",
+      "deviceCategory": "desktop",
+      "referrer": "aistudio.google.com",
+      "engagementSeconds": 17,
+      "metadata": {},
+      "isTest": false
+    },
+    {
+      "id": "evt_1794742442990_u1ldll",
+      "eventType": "engagement_heartbeat",
+      "visitorId": "vid_mwhp7573_8e44ppan",
+      "sessionId": "sid_mwhp7573_wtjlscpu",
+      "timestamp": "2026-11-15T11:34:02.990Z",
+      "deviceCategory": "desktop",
+      "referrer": "aistudio.google.com",
+      "engagementSeconds": 14,
+      "metadata": {},
+      "isTest": false
+    },
+    {
+      "id": "evt_1794742445709_9v9hm3",
+      "eventType": "engagement_heartbeat",
+      "visitorId": "vid_mwhp7573_8e44ppan",
+      "sessionId": "sid_mwhp7573_wtjlscpu",
+      "timestamp": "2026-11-15T11:34:05.709Z",
+      "deviceCategory": "desktop",
+      "referrer": "aistudio.google.com",
+      "engagementSeconds": 3,
       "metadata": {},
       "isTest": false
     }

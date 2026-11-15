@@ -6,7 +6,6 @@ import { sortCertificatesByPriority, isHackathonCertificate } from '../services/
 import { DriveImage } from '../components/DriveImage';
 import { getCertificateBadgeLabel, isPdfCertificate } from '../utils/drive';
 import { Sidebar } from '../components/Sidebar';
-import { ResumeModal } from '../components/ResumeModal';
 import { FullscreenImageModal } from '../components/FullscreenImageModal';
 import { AchievementDetailModal } from '../components/AchievementDetailModal';
 import { QuickImageOverlay } from '../components/QuickImageOverlay';
@@ -56,7 +55,6 @@ export const AllCertificates: React.FC = () => {
   const [selectedYear, setSelectedYear] = useState('all');
 
   // Modals state
-  const [isResumeOpen, setIsResumeOpen] = useState(false);
   const [achievementCert, setAchievementCert] = useState<Certificate | null>(null);
   const [pdfCert, setPdfCert] = useState<Certificate | null>(null);
 
@@ -223,7 +221,6 @@ export const AllCertificates: React.FC = () => {
         <Sidebar
           currentView="certificates"
           onNavigateHome={() => navigate('/')}
-          onOpenResume={() => setIsResumeOpen(true)}
         />
 
         {/* Main Content Area */}
@@ -475,8 +472,6 @@ export const AllCertificates: React.FC = () => {
       </main>
 
       {/* Modals */}
-      <ResumeModal isOpen={isResumeOpen} onClose={() => setIsResumeOpen(false)} />
-
       <PdfModal
         isOpen={Boolean(pdfCert)}
         onClose={() => setPdfCert(null)}

@@ -1,14 +1,17 @@
 import React from 'react';
 import { useProfile } from '../hooks/useProfile';
+import { useResume } from '../hooks/useResume';
+import { analytics } from '../services/analytics';
 
 interface SidebarProps {
   currentView?: string;
   onNavigateHome?: () => void;
-  onOpenResume: () => void;
+  onOpenResume?: () => void;
 }
 
-export const Sidebar: React.FC<SidebarProps> = ({ onOpenResume }) => {
+export const Sidebar: React.FC<SidebarProps> = () => {
   const { profile } = useProfile();
+  const { resumeViewUrl } = useResume();
 
   const name = profile?.name?.trim() || 'Mayur H R';
   const rawTagline = profile?.tagline?.trim() || 'Passionate about Learning & Growth';
@@ -35,15 +38,17 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenResume }) => {
           </div>
 
           <div className="resume-container profile-header-resume">
-            <button
-              type="button"
+            <a
+              href={resumeViewUrl}
+              target="_blank"
+              rel="noopener noreferrer"
               className="resume-link"
-              onClick={onOpenResume}
+              onClick={() => analytics.trackResumeView()}
               aria-label="View Resume"
             >
               <i className="fas fa-file-alt" aria-hidden="true"></i>
               <span>Resume</span>
-            </button>
+            </a>
           </div>
         </div>
       </div>

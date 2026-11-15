@@ -11,7 +11,6 @@ import { Skills } from '../components/Skills';
 import { Certificates } from '../components/Certificates';
 import { Projects } from '../components/Projects';
 import { Contact } from '../components/Contact';
-import { ResumeModal } from '../components/ResumeModal';
 import { FullscreenImageModal } from '../components/FullscreenImageModal';
 import { AchievementDetailModal } from '../components/AchievementDetailModal';
 import { QuickImageOverlay } from '../components/QuickImageOverlay';
@@ -37,7 +36,6 @@ export const Home: React.FC = () => {
   useSectionAnalytics(['about', 'education', 'skills', 'certificates', 'projects', 'contact']);
 
   // Modals state
-  const [isResumeOpen, setIsResumeOpen] = useState(false);
   const [achievementCert, setAchievementCert] = useState<Certificate | null>(null);
   const [pdfCert, setPdfCert] = useState<Certificate | null>(null);
 
@@ -138,7 +136,6 @@ export const Home: React.FC = () => {
         <Sidebar
           currentView="home"
           onNavigateHome={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-          onOpenResume={() => setIsResumeOpen(true)}
         />
 
         {/* Main Content Area */}
@@ -168,8 +165,6 @@ export const Home: React.FC = () => {
       </main>
 
       {/* Modals */}
-      <ResumeModal isOpen={isResumeOpen} onClose={() => setIsResumeOpen(false)} />
-
       <PdfModal
         isOpen={Boolean(pdfCert)}
         onClose={() => setPdfCert(null)}
@@ -219,10 +214,7 @@ export const Home: React.FC = () => {
       />
 
       {/* Floating MAYU AI Portfolio Assistant */}
-      <MayuAiAssistant
-        onNavigateSection={scrollToSection}
-        onOpenResume={() => setIsResumeOpen(true)}
-      />
+      <MayuAiAssistant onNavigateSection={scrollToSection} />
     </>
   );
 };

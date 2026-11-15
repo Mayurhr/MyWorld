@@ -20,6 +20,7 @@ export const AdminProjects: React.FC = () => {
   const [techInput, setTechInput] = useState<string>('');
   const [isDrivePickerOpen, setIsDrivePickerOpen] = useState<boolean>(false);
   const [isSaving, setIsSaving] = useState<boolean>(false);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   // Delete confirmation
   const [deleteTarget, setDeleteTarget] = useState<ProjectItem | null>(null);
@@ -67,11 +68,12 @@ export const AdminProjects: React.FC = () => {
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingProject || !editingProject.title?.trim()) {
-      alert('Please provide a project title.');
+      setActionError('Please provide a project title.');
       return;
     }
 
     try {
+      setActionError(null);
       setIsSaving(true);
       await saveProject(editingProject);
       const activePubId = editingProject.publicId || editingProject.storagePath;
@@ -82,7 +84,7 @@ export const AdminProjects: React.FC = () => {
       setEditingProject(null);
       await loadAllProjects();
     } catch (err: any) {
-      alert(`Failed to save project: ${err.message}`);
+      setActionError(`Failed to save project: ${err.message}`);
     } finally {
       setIsSaving(false);
     }
@@ -91,21 +93,23 @@ export const AdminProjects: React.FC = () => {
   const handleDelete = async () => {
     if (!deleteTarget) return;
     try {
+      setActionError(null);
       await deleteProject(deleteTarget.id);
       setDeleteTarget(null);
       await loadAllProjects();
     } catch (err: any) {
-      alert(`Failed to delete project: ${err.message}`);
+      setActionError(`Failed to delete project: ${err.message}`);
     }
   };
 
   const handleTogglePublish = async (project: ProjectItem) => {
     const nextStatus = project.status === 'published' ? 'draft' : 'published';
     try {
+      setActionError(null);
       await saveProject({ ...project, status: nextStatus });
       await loadAllProjects();
     } catch (err: any) {
-      alert(`Failed to update status: ${err.message}`);
+      setActionError(`Failed to update status: ${err.message}`);
     }
   };
 
@@ -178,6 +182,34 @@ export const AdminProjects: React.FC = () => {
           <span>Add New Project</span>
         </button>
       </div>
+
+      {actionError && (
+        <div
+          role="alert"
+          style={{
+            padding: '12px 16px',
+            marginBottom: '18px',
+            borderRadius: '10px',
+            backgroundColor: 'rgba(239, 68, 68, 0.14)',
+            border: '1px solid rgba(239, 68, 68, 0.35)',
+            color: '#fca5a5',
+            fontSize: '0.86rem',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '10px',
+          }}
+        >
+          <span>{actionError}</span>
+          <button
+            type="button"
+            onClick={() => setActionError(null)}
+            style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer' }}
+          >
+            ✕
+          </button>
+        </div>
+      )}
 
       {/* Filter Tabs */}
       <div

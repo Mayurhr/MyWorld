@@ -121,8 +121,9 @@ const DEFAULT_PROFILE: ProfileData = {
 
 const DEFAULT_RESUME: ResumeData = {
   id: 'main',
-  resumePdfUrl: 'https://drive.google.com/file/d/1mQIj4WNOSE7aTStKP8wON80vGggYgZeY/preview',
-  downloadUrl: 'https://drive.google.com/uc?export=download&id=1mQIj4WNOSE7aTStKP8wON80vGggYgZeY',
+  resumePdfUrl: '/assets/aistudio/Mayur_HR_resume_44a21ff2.pdf',
+  downloadUrl: '/assets/aistudio/Mayur_HR_resume_44a21ff2.pdf',
+  fileName: 'Mayur_HR_resume.pdf',
   status: 'published',
 };
 
@@ -181,6 +182,7 @@ async function ensureCollectionSeededInFirestore(
     const res = await fetch(endpointMap[collectionName], {
       headers: getAuthHeaders(),
       credentials: 'include',
+      cache: 'no-store',
     });
     if (!res.ok) return;
 
@@ -215,9 +217,12 @@ function getMaxUpdatedTime(items: Array<{ updatedAt?: string; createdAt?: string
 
 function shouldPreferApiList<T extends { updatedAt?: string; createdAt?: string }>(
   fsList: T[],
-  apiList: T[]
+  apiList: T[],
+  apiResOk = false
 ): boolean {
-  if (apiList.length === 0) return false;
+  if (apiList.length === 0) {
+    return apiResOk && !canWriteFirestoreAsAdmin();
+  }
   if (fsList.length === 0) return true;
   const fsMax = getMaxUpdatedTime(fsList);
   const apiMax = getMaxUpdatedTime(apiList);
@@ -228,6 +233,31 @@ function shouldPreferApiList<T extends { updatedAt?: string; createdAt?: string 
   return false;
 }
 
+export interface StorageStatus {
+  mode: 'firestore' | 'local-fallback';
+  configured: boolean;
+  projectId: string | null;
+  databaseId: string | null;
+  reason?: string;
+  authConfigured?: boolean;
+  cloudinaryConfigured?: boolean;
+  cloudinaryCloudName?: string | null;
+  cloudinaryMissing?: string[];
+}
+
+export async function getStorageStatus(): Promise<StorageStatus> {
+  const res = await fetch('/api/admin/storage-status', {
+    method: 'GET',
+    headers: getAuthHeaders(),
+    credentials: 'include',
+    cache: 'no-store',
+  });
+  if (!res.ok) {
+    throw new Error('Failed to fetch persistence status');
+  }
+  return res.json();
+}
+
 // ==========================================
 // Projects API
 // ==========================================
@@ -235,6 +265,7 @@ function shouldPreferApiList<T extends { updatedAt?: string; createdAt?: string 
 export async function getProjects(includeDrafts = false): Promise<ProjectItem[]> {
   let fsList: ProjectItem[] = [];
   let apiList: ProjectItem[] = [];
+  let apiResOk = false;
 
   await Promise.all([
     (async () => {
@@ -265,10 +296,12 @@ export async function getProjects(includeDrafts = false): Promise<ProjectItem[]>
         const res = await fetch(url, {
           headers: includeDrafts ? getAuthHeaders() : {},
           credentials: 'include',
+          cache: 'no-store',
         });
         if (res.ok) {
+          apiResOk = true;
           const data = await res.json();
-          if (Array.isArray(data) && data.length > 0) {
+          if (Array.isArray(data)) {
             apiList = data;
           }
         }
@@ -278,7 +311,7 @@ export async function getProjects(includeDrafts = false): Promise<ProjectItem[]>
     })(),
   ]);
 
-  if (shouldPreferApiList(fsList, apiList)) {
+  if (shouldPreferApiList(fsList, apiList, apiResOk)) {
     return apiList;
   }
   if (fsList.length > 0) {
@@ -287,13 +320,16 @@ export async function getProjects(includeDrafts = false): Promise<ProjectItem[]>
   if (apiList.length > 0) {
     return apiList;
   }
+  if (apiResOk) {
+    return [];
+  }
 
   return bundledProjects.map((p, idx) => ({
     id: `bundled-proj-${idx}`,
     ...p,
     status: 'published',
     order: idx + 1,
-    featured: idx === 0,
+    featured: typeof p.featured === 'boolean' ? p.featured : idx < 3,
   }));
 }
 
@@ -355,6 +391,7 @@ export async function deleteProject(projectId: string): Promise<void> {
 export async function getCertificates(includeDrafts = false): Promise<CertificateItem[]> {
   let fsList: CertificateItem[] = [];
   let apiList: CertificateItem[] = [];
+  let apiResOk = false;
 
   await Promise.all([
     (async () => {
@@ -384,11 +421,13 @@ export async function getCertificates(includeDrafts = false): Promise<Certificat
         const res = await fetch(url, {
           headers: includeDrafts ? getAuthHeaders() : {},
           credentials: 'include',
+          cache: 'no-store',
         });
 
         if (res.ok) {
+          apiResOk = true;
           const data = await res.json();
-          if (Array.isArray(data) && data.length > 0) {
+          if (Array.isArray(data)) {
             apiList = sortCertificatesByPriority(data) as CertificateItem[];
           }
         }
@@ -398,7 +437,7 @@ export async function getCertificates(includeDrafts = false): Promise<Certificat
     })(),
   ]);
 
-  if (shouldPreferApiList(fsList, apiList)) {
+  if (shouldPreferApiList(fsList, apiList, apiResOk)) {
     return apiList;
   }
   if (fsList.length > 0) {
@@ -406,6 +445,9 @@ export async function getCertificates(includeDrafts = false): Promise<Certificat
   }
   if (apiList.length > 0) {
     return apiList;
+  }
+  if (apiResOk) {
+    return [];
   }
 
   const authoritative = sortCertificatesByPriority(bundledCertificates as Certificate[]);
@@ -473,40 +515,65 @@ export async function deleteCertificate(certId: string): Promise<void> {
 // ==========================================
 
 export async function getQualifications(includeDrafts = false): Promise<QualificationItem[]> {
-  try {
-    const isAdminReader = includeDrafts && canWriteFirestoreAsAdmin();
-    const q = isAdminReader
-      ? collection(db, 'qualifications')
-      : query(collection(db, 'qualifications'), where('status', '==', 'published'));
-    const snap = await getDocs(q);
-    if (!snap.empty) {
-      const list = snap.docs.map((d) => ({
-        id: d.id,
-        ...(d.data() as Omit<QualificationItem, 'id'>),
-      }));
-      return list.sort((a, b) => (a.order || 999) - (b.order || 999));
-    }
-  } catch (err) {
-    if (includeDrafts && canWriteFirestoreAsAdmin()) {
-      handleFirestoreError(err, OperationType.LIST, 'qualifications');
-    }
-  }
+  let fsList: QualificationItem[] = [];
+  let apiList: QualificationItem[] = [];
+  let apiResOk = false;
 
-  try {
-    const url = includeDrafts ? '/api/admin/qualifications' : '/api/public/qualifications';
-    const res = await fetch(url, {
-      headers: includeDrafts ? getAuthHeaders() : {},
-      credentials: 'include',
-    });
-
-    if (res.ok) {
-      const data = await res.json();
-      if (Array.isArray(data) && data.length > 0) {
-        return data;
+  await Promise.all([
+    (async () => {
+      try {
+        const isAdminReader = includeDrafts && canWriteFirestoreAsAdmin();
+        const q = isAdminReader
+          ? collection(db, 'qualifications')
+          : query(collection(db, 'qualifications'), where('status', '==', 'published'));
+        const snap = await getDocs(q);
+        if (!snap.empty) {
+          fsList = snap.docs
+            .map((d) => ({
+              id: d.id,
+              ...(d.data() as Omit<QualificationItem, 'id'>),
+            }))
+            .sort((a, b) => (a.order || 999) - (b.order || 999));
+        }
+      } catch (err) {
+        if (includeDrafts && canWriteFirestoreAsAdmin()) {
+          handleFirestoreError(err, OperationType.LIST, 'qualifications');
+        }
       }
-    }
-  } catch (err) {
-    console.warn('[getQualifications] API fetch failed, using fallback:', err);
+    })(),
+    (async () => {
+      try {
+        const url = includeDrafts ? '/api/admin/qualifications' : '/api/public/qualifications';
+        const res = await fetch(url, {
+          headers: includeDrafts ? getAuthHeaders() : {},
+          credentials: 'include',
+          cache: 'no-store',
+        });
+
+        if (res.ok) {
+          apiResOk = true;
+          const data = await res.json();
+          if (Array.isArray(data)) {
+            apiList = data;
+          }
+        }
+      } catch (err) {
+        console.warn('[getQualifications] API fetch failed:', err);
+      }
+    })(),
+  ]);
+
+  if (shouldPreferApiList(fsList, apiList, apiResOk)) {
+    return apiList;
+  }
+  if (fsList.length > 0) {
+    return fsList;
+  }
+  if (apiList.length > 0) {
+    return apiList;
+  }
+  if (apiResOk) {
+    return [];
   }
 
   return DEFAULT_QUALIFICATIONS;
@@ -567,40 +634,65 @@ export async function deleteQualification(id: string): Promise<void> {
 // ==========================================
 
 export async function getSkills(includeDrafts = false): Promise<SkillCategoryItem[]> {
-  try {
-    const isAdminReader = includeDrafts && canWriteFirestoreAsAdmin();
-    const q = isAdminReader
-      ? collection(db, 'skills')
-      : query(collection(db, 'skills'), where('status', '==', 'published'));
-    const snap = await getDocs(q);
-    if (!snap.empty) {
-      const list = snap.docs.map((d) => ({
-        id: d.id,
-        ...(d.data() as Omit<SkillCategoryItem, 'id'>),
-      }));
-      return list.sort((a, b) => (a.order || 999) - (b.order || 999));
-    }
-  } catch (err) {
-    if (includeDrafts && canWriteFirestoreAsAdmin()) {
-      handleFirestoreError(err, OperationType.LIST, 'skills');
-    }
-  }
+  let fsList: SkillCategoryItem[] = [];
+  let apiList: SkillCategoryItem[] = [];
+  let apiResOk = false;
 
-  try {
-    const url = includeDrafts ? '/api/admin/skills' : '/api/public/skills';
-    const res = await fetch(url, {
-      headers: includeDrafts ? getAuthHeaders() : {},
-      credentials: 'include',
-    });
-
-    if (res.ok) {
-      const data = await res.json();
-      if (Array.isArray(data) && data.length > 0) {
-        return data;
+  await Promise.all([
+    (async () => {
+      try {
+        const isAdminReader = includeDrafts && canWriteFirestoreAsAdmin();
+        const q = isAdminReader
+          ? collection(db, 'skills')
+          : query(collection(db, 'skills'), where('status', '==', 'published'));
+        const snap = await getDocs(q);
+        if (!snap.empty) {
+          fsList = snap.docs
+            .map((d) => ({
+              id: d.id,
+              ...(d.data() as Omit<SkillCategoryItem, 'id'>),
+            }))
+            .sort((a, b) => (a.order || 999) - (b.order || 999));
+        }
+      } catch (err) {
+        if (includeDrafts && canWriteFirestoreAsAdmin()) {
+          handleFirestoreError(err, OperationType.LIST, 'skills');
+        }
       }
-    }
-  } catch (err) {
-    console.warn('[getSkills] API fetch failed, using fallback:', err);
+    })(),
+    (async () => {
+      try {
+        const url = includeDrafts ? '/api/admin/skills' : '/api/public/skills';
+        const res = await fetch(url, {
+          headers: includeDrafts ? getAuthHeaders() : {},
+          credentials: 'include',
+          cache: 'no-store',
+        });
+
+        if (res.ok) {
+          apiResOk = true;
+          const data = await res.json();
+          if (Array.isArray(data)) {
+            apiList = data;
+          }
+        }
+      } catch (err) {
+        console.warn('[getSkills] API fetch failed:', err);
+      }
+    })(),
+  ]);
+
+  if (shouldPreferApiList(fsList, apiList, apiResOk)) {
+    return apiList;
+  }
+  if (fsList.length > 0) {
+    return fsList;
+  }
+  if (apiList.length > 0) {
+    return apiList;
+  }
+  if (apiResOk) {
+    return [];
   }
 
   return DEFAULT_SKILL_CATEGORIES;
@@ -748,40 +840,65 @@ export async function saveAllSkillCategories(categories: SkillCategoryItem[]): P
 // ==========================================
 
 export async function getSocialLinks(includeAll = false): Promise<SocialLinkItem[]> {
-  try {
-    const isAdminReader = includeAll && canWriteFirestoreAsAdmin();
-    const q = isAdminReader
-      ? collection(db, 'socialLinks')
-      : query(collection(db, 'socialLinks'), where('isActive', '==', true));
-    const snap = await getDocs(q);
-    if (!snap.empty) {
-      const list = snap.docs.map((d) => ({
-        id: d.id,
-        ...(d.data() as Omit<SocialLinkItem, 'id'>),
-      }));
-      return list.sort((a, b) => (a.order || 999) - (b.order || 999));
-    }
-  } catch (err) {
-    if (includeAll && canWriteFirestoreAsAdmin()) {
-      handleFirestoreError(err, OperationType.LIST, 'socialLinks');
-    }
-  }
+  let fsList: SocialLinkItem[] = [];
+  let apiList: SocialLinkItem[] = [];
+  let apiResOk = false;
 
-  try {
-    const url = includeAll ? '/api/admin/social-links' : '/api/public/social-links';
-    const res = await fetch(url, {
-      headers: includeAll ? getAuthHeaders() : {},
-      credentials: 'include',
-    });
-
-    if (res.ok) {
-      const data = await res.json();
-      if (Array.isArray(data) && data.length > 0) {
-        return data;
+  await Promise.all([
+    (async () => {
+      try {
+        const isAdminReader = includeAll && canWriteFirestoreAsAdmin();
+        const q = isAdminReader
+          ? collection(db, 'socialLinks')
+          : query(collection(db, 'socialLinks'), where('isActive', '==', true));
+        const snap = await getDocs(q);
+        if (!snap.empty) {
+          fsList = snap.docs
+            .map((d) => ({
+              id: d.id,
+              ...(d.data() as Omit<SocialLinkItem, 'id'>),
+            }))
+            .sort((a, b) => (a.order || 999) - (b.order || 999));
+        }
+      } catch (err) {
+        if (includeAll && canWriteFirestoreAsAdmin()) {
+          handleFirestoreError(err, OperationType.LIST, 'socialLinks');
+        }
       }
-    }
-  } catch (err) {
-    console.warn('[getSocialLinks] API fetch failed, using fallback:', err);
+    })(),
+    (async () => {
+      try {
+        const url = includeAll ? '/api/admin/social-links' : '/api/public/social-links';
+        const res = await fetch(url, {
+          headers: includeAll ? getAuthHeaders() : {},
+          credentials: 'include',
+          cache: 'no-store',
+        });
+
+        if (res.ok) {
+          apiResOk = true;
+          const data = await res.json();
+          if (Array.isArray(data)) {
+            apiList = data;
+          }
+        }
+      } catch (err) {
+        console.warn('[getSocialLinks] API fetch failed:', err);
+      }
+    })(),
+  ]);
+
+  if (shouldPreferApiList(fsList, apiList, apiResOk)) {
+    return apiList;
+  }
+  if (fsList.length > 0) {
+    return fsList;
+  }
+  if (apiList.length > 0) {
+    return apiList;
+  }
+  if (apiResOk) {
+    return [];
   }
 
   return DEFAULT_SOCIAL_LINKS;
@@ -867,6 +984,7 @@ export async function getProfile(includeDrafts = false): Promise<ProfileData> {
         const res = await fetch(url, {
           headers: includeDrafts ? getAuthHeaders() : {},
           credentials: 'include',
+          cache: 'no-store',
         });
         if (res.ok) {
           const data = await res.json();
@@ -883,10 +1001,10 @@ export async function getProfile(includeDrafts = false): Promise<ProfileData> {
   if (fsProfile && apiProfile) {
     const fsTime = new Date((fsProfile as ProfileData).updatedAt || 0).getTime();
     const apiTime = new Date((apiProfile as ProfileData).updatedAt || 0).getTime();
-    return apiTime > fsTime ? apiProfile : fsProfile;
+    return apiTime >= fsTime ? apiProfile : fsProfile;
   }
 
-  return fsProfile || apiProfile || DEFAULT_PROFILE;
+  return apiProfile || fsProfile || DEFAULT_PROFILE;
 }
 
 export async function saveProfile(profile: Partial<ProfileData>): Promise<ProfileData> {
@@ -942,6 +1060,7 @@ export async function getResume(includeDrafts = false): Promise<ResumeData> {
         const res = await fetch(url, {
           headers: includeDrafts ? getAuthHeaders() : {},
           credentials: 'include',
+          cache: 'no-store',
         });
         if (res.ok) {
           const data = await res.json();
@@ -958,10 +1077,10 @@ export async function getResume(includeDrafts = false): Promise<ResumeData> {
   if (fsResume && apiResume) {
     const fsTime = new Date((fsResume as ResumeData).updatedAt || 0).getTime();
     const apiTime = new Date((apiResume as ResumeData).updatedAt || 0).getTime();
-    return apiTime > fsTime ? apiResume : fsResume;
+    return apiTime >= fsTime ? apiResume : fsResume;
   }
 
-  return fsResume || apiResume || DEFAULT_RESUME;
+  return apiResume || fsResume || DEFAULT_RESUME;
 }
 
 export async function saveResume(resume: Partial<ResumeData>): Promise<ResumeData> {
@@ -1002,6 +1121,7 @@ export async function syncPortfolioStoreToFirestore(force = false): Promise<void
     const backupRes = await fetch('/api/admin/backup', {
       headers: getAuthHeaders(),
       credentials: 'include',
+      cache: 'no-store',
     });
     if (!backupRes.ok) return;
     const store = await backupRes.json();
@@ -1124,6 +1244,7 @@ export async function exportPortfolioBackup(): Promise<string> {
   const res = await fetch('/api/admin/backup', {
     headers: getAuthHeaders(),
     credentials: 'include',
+    cache: 'no-store',
   });
 
   if (!res.ok) {
@@ -1160,6 +1281,7 @@ export const portfolioService = {
   seedInitialPortfolioData,
   syncPortfolioStoreToFirestore,
   exportPortfolioBackup,
+  getStorageStatus,
   getAdminQualifications: () => getQualifications(true),
   getAdminSkills: () => getSkills(true),
   getAdminSocialLinks: () => getSocialLinks(true),

@@ -36,6 +36,7 @@ export interface Project {
   github?: string;
   demo?: string;
   videoDemo?: string;
+  featured?: boolean;
 }
 
 declare global {

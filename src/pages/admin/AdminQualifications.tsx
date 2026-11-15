@@ -518,7 +518,7 @@ export const AdminQualifications: React.FC = () => {
                   <input
                     type="text"
                     required
-                    placeholder="e.g. Bachelor's in Information Science"
+                    placeholder="e.g. Bachelor of Engineering"
                     value={editingItem.degree || ''}
                     onChange={(e) => setEditingItem({ ...editingItem, degree: e.target.value })}
                     style={{
@@ -565,7 +565,7 @@ export const AdminQualifications: React.FC = () => {
                   </label>
                   <input
                     type="text"
-                    placeholder="e.g. Python & Web Development"
+                    placeholder="e.g. Information Science & Engineering"
                     value={editingItem.specialization || ''}
                     onChange={(e) => setEditingItem({ ...editingItem, specialization: e.target.value })}
                     style={{

@@ -10,8 +10,8 @@ export function useSkills() {
     let mounted = true;
     getSkills(false)
       .then((data) => {
-        if (mounted && data && data.length > 0) {
-          setSkillCategories(data);
+        if (mounted) {
+          if (data) setSkillCategories(data);
           setLoading(false);
         }
       })

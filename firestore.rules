@@ -186,5 +186,10 @@ service cloud.firestore {
       allow get, create, update, delete: if isAdmin() && isValidId(messageId);
       allow list: if isAdmin();
     }
+
+    // Server-only configuration (admin auth state, session secrets, metadata): never accessible from client SDK
+    match /system_config/{configId} {
+      allow read, write: if false;
+    }
   }
 }

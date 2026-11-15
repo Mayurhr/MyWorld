@@ -10,8 +10,8 @@ export function useQualifications() {
     let mounted = true;
     getQualifications(false)
       .then((data) => {
-        if (mounted && data && data.length > 0) {
-          setQualifications(data);
+        if (mounted) {
+          if (data) setQualifications(data);
           setLoading(false);
         }
       })

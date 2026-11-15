@@ -555,16 +555,16 @@ Mayur is currently pursuing his engineering degree in Information Science while 
 
 :::education
 {
-  "degree": "${latest?.degree || 'Bachelor of Engineering (B.E)'}",
+  "degree": "${latest?.degree || 'Bachelor of Engineering'}",
   "institution": "${latest?.institution || 'PES Institute of Technology and Management'}",
   "duration": "${latest ? `${latest.startYear} - ${latest.endYear}` : '2023 - Present'}",
-  "specialization": "${latest?.specialization || 'Python & Web Development'}",
+  "specialization": "${latest?.specialization || 'Information Science & Engineering'}",
   "grade": "${latest?.grade || '7.43 CGPA'}",
   "sectionId": "resume"
 }
 :::
 
-- **Bachelor of Engineering (B.E) in ISE** — PES Institute of Technology and Management, Shivamogga (2023–Present): **7.43 CGPA**
+- **Bachelor of Engineering (Information Science & Engineering)** — PES Institute of Technology and Management, Shivamogga (2023–Present): **7.43 CGPA**
 - **Pre-University Course (PCMB)** — Sri Vijaya PU College, Honnali (2021–2023): **88% Aggregate Distinction**
 - **Secondary School (SSLC)** — Swamy Vivekananda Memorial English School, Honnali (2020–2021): **79.36%**
 

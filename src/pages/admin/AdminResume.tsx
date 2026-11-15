@@ -238,11 +238,11 @@ export const AdminResume: React.FC = () => {
         }
       : {
           ...resume,
-          resumePdfUrl: 'https://drive.google.com/file/d/1mQIj4WNOSE7aTStKP8wON80vGggYgZeY/preview',
-          downloadUrl: 'https://drive.google.com/uc?export=download&id=1mQIj4WNOSE7aTStKP8wON80vGggYgZeY',
+          resumePdfUrl: '/assets/aistudio/Mayur_HR_resume_44a21ff2.pdf',
+          downloadUrl: '/assets/aistudio/Mayur_HR_resume_44a21ff2.pdf',
           cloudinaryUrl: undefined,
           directPdfDelivery: undefined,
-          fileName: 'Default Resume (Google Drive)',
+          fileName: 'Mayur_HR_resume.pdf',
           publicId: undefined,
           cloudinaryResourceType: undefined,
           storagePath: undefined,

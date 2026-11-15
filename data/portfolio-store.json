@@ -2,7 +2,7 @@
   "projects": [
     {
       "id": "proj_001",
-      "title": "Smart AI Travel Planner",
+      "title": "Smart AI Travel Planner – Intelligent Travel & Booking Management System",
       "description": "An AI-powered travel planning platform that helps users plan and manage complete trips through intelligent itinerary generation, travel recommendations, budget management, and an AI travel assistant. It combines AI agent orchestration with travel-related services to create a comprehensive travel-planning experience.",
       "cardDescription": "An AI-powered travel planning platform that creates personalized itineraries, helps explore destinations and simplifies trip planning.",
       "image": "/assest/projects/smart_ai_travel_planner.jpg",
@@ -39,7 +39,48 @@
       "demo": "https://smart-ai-travel-planner.ai.studio/",
       "status": "published",
       "order": 1,
-      "featured": true
+      "featured": true,
+      "updatedAt": "2026-11-15T11:13:09.985Z"
+    },
+    {
+      "id": "proj_004",
+      "title": "Digital Vision Companion – AI Assistive Vision System",
+      "description": "An AI-powered assistive vision system that uses real-time object detection, OCR and voice feedback to help visually impaired users navigate and read text.",
+      "image": "https://www.orcam.com/media/AI_Assistive_Technology_for_low_vision.webp",
+      "category": "web",
+      "tech": [
+        "HTML",
+        "CSS",
+        "JavaScript",
+        "TensorFlow.js",
+        "COCO-SSD",
+        "Tesseract.js"
+      ],
+      "github": "https://github.com/bharath2957s/Digital-Vision-Companion.git",
+      "demo": "https://digital-vision-companion.web.app/",
+      "status": "published",
+      "order": 2,
+      "featured": true,
+      "updatedAt": "2026-11-15T11:13:09.985Z"
+    },
+    {
+      "id": "proj_005",
+      "title": "MedScript AI – AI-Powered Prescription Validator",
+      "description": "An AI-powered prescription validator that scans medical prescriptions and generates intelligent medication analysis.",
+      "image": "https://cdn.analyticsvidhya.com/wp-content/uploads/2025/03/Building-a-Medical-Prescription-Scanner-using-PaliGemma-2-Mix-.webp",
+      "category": "ai",
+      "tech": [
+        "React",
+        "TypeScript",
+        "Tailwind CSS",
+        "Gemini AI",
+        "OCR"
+      ],
+      "github": "https://github.com/mazino2957s/Medscript-ai.git",
+      "status": "published",
+      "order": 3,
+      "featured": true,
+      "updatedAt": "2026-11-15T11:13:09.985Z"
     },
     {
       "id": "proj_002",
@@ -55,8 +96,9 @@
       ],
       "github": "https://github.com/bharath2957s/Advance-fitness-tracker",
       "status": "published",
-      "order": 2,
-      "featured": false
+      "order": 4,
+      "featured": false,
+      "updatedAt": "2026-11-15T11:13:09.985Z"
     },
     {
       "id": "proj_003",
@@ -72,46 +114,9 @@
       ],
       "github": "https://github.com/Mayurhr/blood_management_system",
       "status": "published",
-      "order": 3,
-      "featured": false
-    },
-    {
-      "id": "proj_004",
-      "title": "Digital Vision Companion",
-      "description": "An AI-powered assistive vision system that uses real-time object detection, OCR and voice feedback to help visually impaired users navigate and read text.",
-      "image": "https://www.orcam.com/media/AI_Assistive_Technology_for_low_vision.webp",
-      "category": "web",
-      "tech": [
-        "HTML",
-        "CSS",
-        "JavaScript",
-        "TensorFlow.js",
-        "COCO-SSD",
-        "Tesseract.js"
-      ],
-      "github": "https://github.com/bharath2957s/Digital-Vision-Companion.git",
-      "demo": "https://digital-vision-companion.web.app/",
-      "status": "published",
-      "order": 4,
-      "featured": false
-    },
-    {
-      "id": "proj_005",
-      "title": "MedScript AI",
-      "description": "An AI-powered prescription validator that scans medical prescriptions and generates intelligent medication analysis.",
-      "image": "https://cdn.analyticsvidhya.com/wp-content/uploads/2025/03/Building-a-Medical-Prescription-Scanner-using-PaliGemma-2-Mix-.webp",
-      "category": "ai",
-      "tech": [
-        "React",
-        "TypeScript",
-        "Tailwind CSS",
-        "Gemini AI",
-        "OCR"
-      ],
-      "github": "https://github.com/mazino2957s/Medscript-ai.git",
-      "status": "published",
       "order": 5,
-      "featured": false
+      "featured": false,
+      "updatedAt": "2026-11-15T11:13:09.985Z"
     },
     {
       "id": "proj_006",
@@ -1081,12 +1086,13 @@
   },
   "resume": {
     "id": "main",
-    "resumePdfUrl": "https://drive.google.com/file/d/1P2JhppV_rbaSUr1n4SApDIlYIkR03dpH/view?usp=drive_link",
-    "downloadUrl": "https://drive.google.com/file/d/1P2JhppV_rbaSUr1n4SApDIlYIkR03dpH/view?usp=drive_link",
+    "resumePdfUrl": "/assets/aistudio/Mayur_HR_resume_44a21ff2.pdf",
+    "downloadUrl": "/assets/aistudio/Mayur_HR_resume_44a21ff2.pdf",
     "status": "published",
-    "updatedAt": "2026-11-04T08:27:01.466Z"
+    "updatedAt": "2026-11-15T11:13:09.985Z",
+    "fileName": "Mayur_HR_resume.pdf"
   },
-  "lastUpdated": "2026-11-07T02:42:27.172Z",
+  "lastUpdated": "2026-11-15T11:24:30.523Z",
   "qualifications": [
     {
       "id": "qual_001",
@@ -1116,16 +1122,17 @@
     },
     {
       "id": "qual_003",
-      "degree": "Bachelor of Engineering in Information Science & Engineering",
+      "degree": "Bachelor of Engineering",
       "institution": "PES Institute of Technology and Management",
-      "specialization": "Python & Web Development",
+      "specialization": "Information Science & Engineering",
       "startYear": "2023",
       "endYear": "Present",
       "grade": "7.43 CGPA",
       "location": "Shivamogga, Karnataka",
-      "description": "Currently pursuing Bachelor of Engineering in Information Science & Engineering.\n• Specializing in Python & Web Development\n• Participant in hackathons, seminars, and technical paper presentations",
+      "description": "Currently pursuing Bachelor of Engineering in Information Science & Engineering.\n• Specializing in Information Science & Engineering\n• Participant in hackathons, seminars, and technical paper presentations",
       "order": 3,
-      "status": "published"
+      "status": "published",
+      "updatedAt": "2026-11-15T11:13:09.985Z"
     }
   ],
   "skillCategories": [
@@ -4226,6 +4233,272 @@
       "engagementSeconds": 7,
       "metadata": {},
       "isTest": false
+    },
+    {
+      "id": "evt_1794739216560_ss_ztvt",
+      "eventType": "session_start",
+      "visitorId": "vid_mwhp7573_8e44ppan",
+      "sessionId": "sid_mwhp7573_wtjlscpu",
+      "timestamp": "2026-11-15T10:40:16.558Z",
+      "deviceCategory": "desktop",
+      "referrer": "internal",
+      "isTest": false
+    },
+    {
+      "id": "evt_1794739216558_mgm98d",
+      "eventType": "page_view",
+      "visitorId": "vid_mwhp7573_8e44ppan",
+      "sessionId": "sid_mwhp7573_wtjlscpu",
+      "timestamp": "2026-11-15T10:40:16.558Z",
+      "targetId": "/",
+      "deviceCategory": "desktop",
+      "referrer": "internal",
+      "metadata": {},
+      "isTest": false
+    },
+    {
+      "id": "evt_1794739216646_sdlt8p",
+      "eventType": "page_view",
+      "visitorId": "vid_mwhp7573_8e44ppan",
+      "sessionId": "sid_mwhp7573_wtjlscpu",
+      "timestamp": "2026-11-15T10:40:16.646Z",
+      "targetId": "/",
+      "deviceCategory": "desktop",
+      "referrer": "internal",
+      "metadata": {},
+      "isTest": false
+    },
+    {
+      "id": "evt_1794739222111_hsyqz3",
+      "eventType": "engagement_heartbeat",
+      "visitorId": "vid_mwhp7573_8e44ppan",
+      "sessionId": "sid_mwhp7573_wtjlscpu",
+      "timestamp": "2026-11-15T10:40:22.111Z",
+      "deviceCategory": "desktop",
+      "referrer": "internal",
+      "engagementSeconds": 5,
+      "metadata": {},
+      "isTest": false
+    },
+    {
+      "id": "evt_1794740332086_xluoqu",
+      "eventType": "page_view",
+      "visitorId": "vid_mwhp7573_8e44ppan",
+      "sessionId": "sid_mwhp7573_wtjlscpu",
+      "timestamp": "2026-11-15T10:58:52.086Z",
+      "targetId": "/",
+      "deviceCategory": "desktop",
+      "referrer": "aistudio.google.com",
+      "metadata": {},
+      "isTest": false
+    },
+    {
+      "id": "evt_1794740332091_t0412x",
+      "eventType": "page_view",
+      "visitorId": "vid_mwhp7573_8e44ppan",
+      "sessionId": "sid_mwhp7573_wtjlscpu",
+      "timestamp": "2026-11-15T10:58:52.091Z",
+      "targetId": "/",
+      "deviceCategory": "desktop",
+      "referrer": "aistudio.google.com",
+      "metadata": {},
+      "isTest": false
+    },
+    {
+      "id": "evt_1794740334269_752izb",
+      "eventType": "section_view",
+      "visitorId": "vid_mwhp7573_8e44ppan",
+      "sessionId": "sid_mwhp7573_wtjlscpu",
+      "timestamp": "2026-11-15T10:58:54.269Z",
+      "targetId": "about",
+      "targetType": "section",
+      "deviceCategory": "desktop",
+      "referrer": "aistudio.google.com",
+      "metadata": {},
+      "isTest": false
+    },
+    {
+      "id": "evt_1794740345648_wxqafl",
+      "eventType": "engagement_heartbeat",
+      "visitorId": "vid_mwhp7573_8e44ppan",
+      "sessionId": "sid_mwhp7573_wtjlscpu",
+      "timestamp": "2026-11-15T10:59:05.648Z",
+      "deviceCategory": "desktop",
+      "referrer": "aistudio.google.com",
+      "engagementSeconds": 13,
+      "metadata": {},
+      "isTest": false
+    },
+    {
+      "id": "evt_1794740373652_icj9e6",
+      "eventType": "engagement_heartbeat",
+      "visitorId": "vid_mwhp7573_8e44ppan",
+      "sessionId": "sid_mwhp7573_wtjlscpu",
+      "timestamp": "2026-11-15T10:59:33.652Z",
+      "deviceCategory": "desktop",
+      "referrer": "aistudio.google.com",
+      "engagementSeconds": 3,
+      "metadata": {},
+      "isTest": false
+    },
+    {
+      "id": "evt_1794740973025_jhppce",
+      "eventType": "engagement_heartbeat",
+      "visitorId": "vid_mwhp7573_8e44ppan",
+      "sessionId": "sid_mwhp7573_wtjlscpu",
+      "timestamp": "2026-11-15T11:09:33.025Z",
+      "deviceCategory": "desktop",
+      "referrer": "aistudio.google.com",
+      "engagementSeconds": 22,
+      "metadata": {},
+      "isTest": false
+    },
+    {
+      "id": "evt_1794740981991_ljpybh",
+      "eventType": "engagement_heartbeat",
+      "visitorId": "vid_mwhp7573_8e44ppan",
+      "sessionId": "sid_mwhp7573_wtjlscpu",
+      "timestamp": "2026-11-15T11:09:41.991Z",
+      "deviceCategory": "desktop",
+      "referrer": "aistudio.google.com",
+      "engagementSeconds": 4,
+      "metadata": {},
+      "isTest": false
+    },
+    {
+      "id": "evt_1794740984082_9fjzlm",
+      "eventType": "engagement_heartbeat",
+      "visitorId": "vid_mwhp7573_8e44ppan",
+      "sessionId": "sid_mwhp7573_wtjlscpu",
+      "timestamp": "2026-11-15T11:09:44.082Z",
+      "deviceCategory": "desktop",
+      "referrer": "aistudio.google.com",
+      "engagementSeconds": 1,
+      "metadata": {},
+      "isTest": false
+    },
+    {
+      "id": "evt_1794740985001_vrk20l",
+      "eventType": "engagement_heartbeat",
+      "visitorId": "vid_mwhp7573_8e44ppan",
+      "sessionId": "sid_mwhp7573_wtjlscpu",
+      "timestamp": "2026-11-15T11:09:45.001Z",
+      "deviceCategory": "desktop",
+      "referrer": "aistudio.google.com",
+      "engagementSeconds": 1,
+      "metadata": {},
+      "isTest": false
+    },
+    {
+      "id": "evt_1794741061524_91effa",
+      "eventType": "engagement_heartbeat",
+      "visitorId": "vid_mwhp7573_8e44ppan",
+      "sessionId": "sid_mwhp7573_wtjlscpu",
+      "timestamp": "2026-11-15T11:11:01.524Z",
+      "deviceCategory": "desktop",
+      "referrer": "aistudio.google.com",
+      "engagementSeconds": 21,
+      "metadata": {},
+      "isTest": false
+    },
+    {
+      "id": "evt_1794741703835_uzuofm",
+      "eventType": "section_view",
+      "visitorId": "vid_mwhp7573_8e44ppan",
+      "sessionId": "sid_mwhp7573_wtjlscpu",
+      "timestamp": "2026-11-15T11:21:43.835Z",
+      "targetId": "skills",
+      "targetType": "section",
+      "deviceCategory": "desktop",
+      "referrer": "aistudio.google.com",
+      "metadata": {},
+      "isTest": false
+    },
+    {
+      "id": "evt_1794741721449_e2v3uk",
+      "eventType": "engagement_heartbeat",
+      "visitorId": "vid_mwhp7573_8e44ppan",
+      "sessionId": "sid_mwhp7573_wtjlscpu",
+      "timestamp": "2026-11-15T11:22:01.449Z",
+      "deviceCategory": "desktop",
+      "referrer": "aistudio.google.com",
+      "engagementSeconds": 35,
+      "metadata": {},
+      "isTest": false
+    },
+    {
+      "id": "evt_1794741727863_yjiucr",
+      "eventType": "resume_view",
+      "visitorId": "vid_mwhp7573_8e44ppan",
+      "sessionId": "sid_mwhp7573_wtjlscpu",
+      "timestamp": "2026-11-15T11:22:07.863Z",
+      "targetId": "resume_pdf",
+      "targetType": "resume",
+      "deviceCategory": "desktop",
+      "referrer": "aistudio.google.com",
+      "metadata": {},
+      "isTest": false
+    },
+    {
+      "id": "evt_1794741751751_8afc5g",
+      "eventType": "engagement_heartbeat",
+      "visitorId": "vid_mwhp7573_8e44ppan",
+      "sessionId": "sid_mwhp7573_wtjlscpu",
+      "timestamp": "2026-11-15T11:22:31.751Z",
+      "deviceCategory": "desktop",
+      "referrer": "aistudio.google.com",
+      "engagementSeconds": 20,
+      "metadata": {},
+      "isTest": false
+    },
+    {
+      "id": "evt_1794741760806_ydhd3x",
+      "eventType": "engagement_heartbeat",
+      "visitorId": "vid_mwhp7573_8e44ppan",
+      "sessionId": "sid_mwhp7573_wtjlscpu",
+      "timestamp": "2026-11-15T11:22:40.806Z",
+      "deviceCategory": "desktop",
+      "referrer": "aistudio.google.com",
+      "engagementSeconds": 2,
+      "metadata": {},
+      "isTest": false
+    },
+    {
+      "id": "evt_1794741812209_0fefh0",
+      "eventType": "engagement_heartbeat",
+      "visitorId": "vid_mwhp7573_8e44ppan",
+      "sessionId": "sid_mwhp7573_wtjlscpu",
+      "timestamp": "2026-11-15T11:23:32.209Z",
+      "deviceCategory": "desktop",
+      "referrer": "aistudio.google.com",
+      "engagementSeconds": 13,
+      "metadata": {},
+      "isTest": false
+    },
+    {
+      "id": "evt_1794741856924_qjk2mh",
+      "eventType": "engagement_heartbeat",
+      "visitorId": "vid_mwhp7573_8e44ppan",
+      "sessionId": "sid_mwhp7573_wtjlscpu",
+      "timestamp": "2026-11-15T11:24:16.924Z",
+      "deviceCategory": "desktop",
+      "referrer": "aistudio.google.com",
+      "engagementSeconds": 2,
+      "metadata": {},
+      "isTest": false
+    },
+    {
+      "id": "evt_1794741870523_8u1he2",
+      "eventType": "resume_view",
+      "visitorId": "vid_mwhp7573_8e44ppan",
+      "sessionId": "sid_mwhp7573_wtjlscpu",
+      "timestamp": "2026-11-15T11:24:30.523Z",
+      "targetId": "resume_pdf",
+      "targetType": "resume",
+      "deviceCategory": "desktop",
+      "referrer": "aistudio.google.com",
+      "metadata": {},
+      "isTest": false
     }
   ],
   "messages": [
@@ -4241,5 +4514,9 @@
       "ip": "127.0.0.1"
     }
   ],
-  "mediaAssets": []
+  "mediaAssets": [],
+  "appliedMigrations": [
+    "featured_projects_v1_2026_11",
+    "attached_resume_mayur_hr_v1_2026_11_15"
+  ]
 }

@@ -7,7 +7,9 @@ import {
   getResume,
   seedInitialPortfolioData,
   exportPortfolioBackup,
+  getStorageStatus,
   portfolioService,
+  StorageStatus,
   ProjectItem,
   CertificateItem,
   QualificationItem,
@@ -31,12 +33,14 @@ export const AdminOverview: React.FC = () => {
   const [socialLinks, setSocialLinks] = useState<SocialLinkItem[]>([]);
   const [mediaAssets, setMediaAssets] = useState<MediaAsset[]>([]);
   const [cloudinaryStatus, setCloudinaryStatus] = useState<CloudinaryStatus | null>(null);
+  const [storageStatus, setStorageStatus] = useState<StorageStatus | null>(null);
   const [messageCounts, setMessageCounts] = useState<{ total: number; unread: number }>({
     total: 0,
     unread: 0,
   });
   const [loading, setLoading] = useState<boolean>(true);
   const [isSeeding, setIsSeeding] = useState<boolean>(false);
+  const [confirmSync, setConfirmSync] = useState<boolean>(false);
   const [seedMessage, setSeedMessage] = useState<string | null>(null);
 
   const loadMetrics = async () => {
@@ -46,7 +50,7 @@ export const AdminOverview: React.FC = () => {
       const headers: Record<string, string> = {};
       if (token) headers['Authorization'] = `Bearer ${token}`;
 
-      const [projList, certList, qualList, skillsList, socialList, mediaList, cloudStat, statsRes] = await Promise.all([
+      const [projList, certList, qualList, skillsList, socialList, mediaList, cloudStat, storStat, statsRes] = await Promise.all([
         getProjects(true),
         getCertificates(true),
         portfolioService.getAdminQualifications().catch(() => []),
@@ -54,7 +58,8 @@ export const AdminOverview: React.FC = () => {
         portfolioService.getAdminSocialLinks().catch(() => []),
         listMediaAssets(true).catch(() => []),
         getCloudinaryStatus().catch(() => null),
-        fetch('/api/admin/stats', { headers, credentials: 'include' })
+        getStorageStatus().catch(() => null),
+        fetch('/api/admin/stats', { headers, credentials: 'include', cache: 'no-store' })
           .then((r) => (r.ok ? r.json() : null))
           .catch(() => null),
       ]);
@@ -65,6 +70,7 @@ export const AdminOverview: React.FC = () => {
       setSocialLinks(socialList);
       setMediaAssets(mediaList);
       setCloudinaryStatus(cloudStat);
+      setStorageStatus(storStat);
       if (statsRes) {
         setMessageCounts({
           total: Number(statsRes.totalMessages || 0),
@@ -83,11 +89,14 @@ export const AdminOverview: React.FC = () => {
   }, []);
 
   const handleSeedData = async () => {
-    if (!window.confirm('Do you want to sync/seed all 49 certificates and projects into Cloud Firestore? Existing records will be preserved.')) {
+    if (!confirmSync) {
+      setConfirmSync(true);
+      setTimeout(() => setConfirmSync(false), 5000);
       return;
     }
 
     try {
+      setConfirmSync(false);
       setIsSeeding(true);
       setSeedMessage(null);
       const result = await seedInitialPortfolioData(false);
@@ -112,8 +121,8 @@ export const AdminOverview: React.FC = () => {
       a.download = `mayur-portfolio-backup-${new Date().toISOString().split('T')[0]}.json`;
       a.click();
       URL.revokeObjectURL(url);
-    } catch (err) {
-      alert('Failed to generate backup JSON.');
+    } catch (err: any) {
+      setSeedMessage(`Failed to generate backup JSON: ${err?.message || 'Unknown error'}`);
     }
   };
 
@@ -177,7 +186,9 @@ export const AdminOverview: React.FC = () => {
             disabled={isSeeding}
             style={{
               padding: '9px 16px',
-              background: 'linear-gradient(135deg, #2563eb, #3b82f6)',
+              background: confirmSync
+                ? 'linear-gradient(135deg, #059669, #10b981)'
+                : 'linear-gradient(135deg, #2563eb, #3b82f6)',
               border: 'none',
               borderRadius: '10px',
               color: '#fff',
@@ -191,10 +202,74 @@ export const AdminOverview: React.FC = () => {
             }}
           >
             <i className={isSeeding ? 'fas fa-spinner fa-spin' : 'fas fa-sync'}></i>
-            <span>{isSeeding ? 'Syncing...' : 'Sync Firestore Database'}</span>
+            <span>
+              {isSeeding
+                ? 'Syncing...'
+                : confirmSync
+                ? 'Click Again to Confirm Sync'
+                : 'Sync Firestore Database'}
+            </span>
           </button>
         </div>
       </div>
+
+      {/* Persistence Mode Banner */}
+      {storageStatus && (
+        <div
+          style={{
+            padding: '12px 16px',
+            backgroundColor:
+              storageStatus.mode === 'firestore'
+                ? 'rgba(16, 185, 129, 0.1)'
+                : 'rgba(245, 158, 11, 0.12)',
+            border:
+              storageStatus.mode === 'firestore'
+                ? '1px solid rgba(16, 185, 129, 0.28)'
+                : '1px solid rgba(245, 158, 11, 0.35)',
+            borderRadius: '12px',
+            marginBottom: '20px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: '10px',
+            fontSize: '0.84rem',
+          }}
+        >
+          <div
+            style={{
+              color: storageStatus.mode === 'firestore' ? '#6ee7b7' : '#fcd34d',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px',
+            }}
+          >
+            <i
+              className={
+                storageStatus.mode === 'firestore'
+                  ? 'fas fa-database'
+                  : 'fas fa-exclamation-triangle'
+              }
+            ></i>
+            <span>
+              {storageStatus.mode === 'firestore'
+                ? `Permanent Cloud Firestore active (${storageStatus.projectId} / ${storageStatus.databaseId || '(default)'})`
+                : `Local file fallback active (${storageStatus.reason || 'Set FIREBASE_SERVICE_ACCOUNT_JSON for permanent Cloud Firestore persistence across server restarts'}).`}
+            </span>
+          </div>
+          <span
+            style={{
+              fontSize: '0.76rem',
+              color: cloudinaryStatus?.configured ? '#6ee7b7' : '#fbbf24',
+              fontWeight: 600,
+            }}
+          >
+            {cloudinaryStatus?.configured
+              ? `Cloudinary Media: ${cloudinaryStatus.cloudName}`
+              : 'Cloudinary Media: Missing Env Secrets'}
+          </span>
+        </div>
+      )}
 
       {seedMessage && (
         <div

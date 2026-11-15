@@ -122,12 +122,17 @@ export const AdminAnalytics: React.FC = () => {
     }
   };
 
+  const [confirmClearTest, setConfirmClearTest] = useState(false);
+
   const handleClearTestData = async () => {
-    if (!window.confirm('Clear all marked test events from the database? Production analytics will remain untouched.')) {
+    if (!confirmClearTest) {
+      setConfirmClearTest(true);
+      setTimeout(() => setConfirmClearTest(false), 5000);
       return;
     }
 
     try {
+      setConfirmClearTest(false);
       setIsClearingTest(true);
       setActionNotice(null);
 
@@ -135,6 +140,7 @@ export const AdminAnalytics: React.FC = () => {
         method: 'POST',
         headers: getAuthHeaders(),
         credentials: 'include',
+        cache: 'no-store',
       });
 
       const data = await res.json();
@@ -258,7 +264,7 @@ export const AdminAnalytics: React.FC = () => {
             title="Clean marked test data from database"
             style={{
               padding: '8px 14px',
-              backgroundColor: 'rgba(239, 68, 68, 0.12)',
+              backgroundColor: confirmClearTest ? 'rgba(239, 68, 68, 0.3)' : 'rgba(239, 68, 68, 0.12)',
               border: '1px solid rgba(239, 68, 68, 0.3)',
               borderRadius: '8px',
               color: '#fca5a5',
@@ -271,7 +277,7 @@ export const AdminAnalytics: React.FC = () => {
             }}
           >
             <i className={isClearingTest ? 'fas fa-spinner fa-spin' : 'fas fa-trash-alt'}></i>
-            <span>Clean Test Events</span>
+            <span>{confirmClearTest ? 'Confirm Clean Test?' : 'Clean Test Events'}</span>
           </button>
 
           <button

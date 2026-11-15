@@ -12,7 +12,7 @@ interface ResumeModalProps {
   onClose: () => void;
 }
 
-const DEFAULT_RESUME_FILE_ID = '1mQIj4WNOSE7aTStKP8wON80vGggYgZeY';
+const DEFAULT_RESUME_PDF_URL = '/assets/aistudio/Mayur_HR_resume_44a21ff2.pdf';
 
 export const ResumeModal: React.FC<ResumeModalProps> = ({ isOpen, onClose }) => {
   const { resume } = useResume();
@@ -48,13 +48,10 @@ export const ResumeModal: React.FC<ResumeModalProps> = ({ isOpen, onClose }) => 
 
   if (!isOpen) return null;
 
-  const defaultPreviewUrl = `https://drive.google.com/file/d/${DEFAULT_RESUME_FILE_ID}/preview`;
-  const defaultDownloadUrl = `https://drive.google.com/uc?export=download&id=${DEFAULT_RESUME_FILE_ID}`;
-
   const rawPreviewSource =
     directPdfAllowed === true && resume?.cloudinaryUrl
       ? resume.cloudinaryUrl
-      : resume?.resumePdfUrl || defaultPreviewUrl;
+      : resume?.resumePdfUrl || DEFAULT_RESUME_PDF_URL;
 
   const previewUrl = resolvePlayablePdfUrl(rawPreviewSource, {
     directPdfAllowed,
@@ -75,7 +72,7 @@ export const ResumeModal: React.FC<ResumeModalProps> = ({ isOpen, onClose }) => 
   const rawDownloadSource =
     directPdfAllowed === true && resume?.cloudinaryUrl
       ? resume.cloudinaryUrl
-      : resume?.downloadUrl || resume?.resumePdfUrl || defaultDownloadUrl;
+      : resume?.downloadUrl || resume?.resumePdfUrl || DEFAULT_RESUME_PDF_URL;
 
   const downloadUrl = resolvePlayablePdfUrl(rawDownloadSource, {
     directPdfAllowed,

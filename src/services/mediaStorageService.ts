@@ -231,6 +231,7 @@ export async function getCloudinaryStatus(): Promise<CloudinaryStatus> {
     method: 'GET',
     headers: getBackendAuthHeaders(false),
     credentials: 'include',
+    cache: 'no-store',
   });
 
   if (res.status === 401) {
@@ -931,6 +932,7 @@ export async function listMediaAssets(includeDrafts = false): Promise<MediaAsset
     const res = await fetch(endpoint, {
       headers: includeDrafts ? getBackendAuthHeaders(false) : {},
       credentials: 'include',
+      cache: 'no-store',
     });
     if (res.ok) {
       const list = await res.json();

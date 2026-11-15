@@ -16,7 +16,7 @@ export function useProjects(): UseProjectsResult {
       ...p,
       status: 'published',
       order: idx + 1,
-      featured: idx === 0,
+      featured: typeof p.featured === 'boolean' ? p.featured : idx < 3,
     }));
   });
   const [loading, setLoading] = useState<boolean>(false);

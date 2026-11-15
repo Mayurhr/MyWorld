@@ -34,6 +34,12 @@ export const ProjectsSection: React.FC<ProjectsSectionProps> = ({ onOpenVideo })
     setSelectedProject(project);
   };
 
+  const sortedProjects = [...projects].sort((a, b) => {
+    const featDiff = (b.featured ? 1 : 0) - (a.featured ? 1 : 0);
+    if (featDiff !== 0) return featDiff;
+    return (a.order ?? 999) - (b.order ?? 999);
+  });
+
   return (
     <section id="projects">
       <section id="projects-sub" aria-label="Projects">
@@ -44,7 +50,7 @@ export const ProjectsSection: React.FC<ProjectsSectionProps> = ({ onOpenVideo })
           <br />
 
           <div className="projects-grid">
-            {projects.map((project, index) => {
+            {sortedProjects.map((project, index) => {
               const displayDescription = project.cardDescription || project.description;
               const displayTech =
                 project.cardTech && project.cardTech.length > 0
@@ -56,7 +62,7 @@ export const ProjectsSection: React.FC<ProjectsSectionProps> = ({ onOpenVideo })
                 <div
                   key={project.id || index}
                   id={`project-${projectSlug}`}
-                  className="project-card"
+                  className={`project-card${project.featured ? ' featured-project-card' : ''}`}
                   data-category={project.category}
                   onClick={() => handleOpenProjectDetail(project)}
                   role="button"
@@ -74,6 +80,12 @@ export const ProjectsSection: React.FC<ProjectsSectionProps> = ({ onOpenVideo })
                     <span className="project-category-badge">
                       {project.category === 'ai' ? 'AI' : 'WEB'}
                     </span>
+                    {project.featured && (
+                      <span className="featured-indicator-badge" title="Featured Project">
+                        <i className="fas fa-star" aria-hidden="true"></i>
+                        <span>Featured</span>
+                      </span>
+                    )}
                     <div className="project-overlay">
                       <div className="project-links">
                         {project.github && (

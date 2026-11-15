@@ -194,6 +194,35 @@
         "isTest": { "type": "boolean" }
       },
       "required": ["eventType", "visitorId", "sessionId", "timestamp", "deviceCategory"]
+    },
+    "Message": {
+      "title": "Message",
+      "description": "Visitor contact message stored securely for admin inbox",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 120 },
+        "name": { "type": "string", "maxLength": 200 },
+        "email": { "type": "string", "maxLength": 250 },
+        "subject": { "type": "string", "maxLength": 300 },
+        "message": { "type": "string", "maxLength": 5000 },
+        "timestamp": { "type": "string", "maxLength": 100 },
+        "isRead": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["unread", "read"] },
+        "readAt": { "type": "string", "maxLength": 100 }
+      },
+      "required": ["id", "name", "email", "message", "timestamp", "isRead", "status"]
+    },
+    "SystemConfig": {
+      "title": "SystemConfig",
+      "description": "Server-only configuration and credential state (blocked from client SDK access)",
+      "type": "object",
+      "properties": {
+        "username": { "type": "string", "maxLength": 200 },
+        "passwordHash": { "type": "string", "maxLength": 200 },
+        "tokenValidAfter": { "type": "number" },
+        "lastUpdated": { "type": "string", "maxLength": 100 },
+        "analyticsResetAt": { "type": "number" }
+      }
     }
   },
   "firestore": {
@@ -236,6 +265,14 @@
     "/analytics_events/{eventId}": {
       "schema": { "$ref": "#/entities/AnalyticsEvent" },
       "description": "Analytics tracking events collection"
+    },
+    "/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/Message" },
+      "description": "Visitor contact form messages"
+    },
+    "/system_config/{configId}": {
+      "schema": { "$ref": "#/entities/SystemConfig" },
+      "description": "Server-only auth state and portfolio sync metadata"
     }
   }
 }

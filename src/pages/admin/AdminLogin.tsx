@@ -21,7 +21,7 @@ export const AdminLogin: React.FC = () => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!username.trim() || !password) {
-      setErrorMessage('Please enter both username and password.');
+      setErrorMessage('Please enter both email/username and password.');
       return;
     }
 
@@ -32,7 +32,7 @@ export const AdminLogin: React.FC = () => {
       navigate('/admin');
     } catch (err: any) {
       setErrorMessage(
-        err.message || 'Invalid username or password. Please try again.'
+        err.message || 'Invalid email/username or password. Please try again.'
       );
     } finally {
       setIsSubmitting(false);
@@ -127,7 +127,7 @@ export const AdminLogin: React.FC = () => {
                 marginBottom: '6px',
               }}
             >
-              Username
+              Email or Username
             </label>
             <div style={{ position: 'relative' }}>
               <i
@@ -146,7 +146,7 @@ export const AdminLogin: React.FC = () => {
                 type="text"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
-                placeholder="Enter admin username"
+                placeholder="Enter admin email or username"
                 autoComplete="username"
                 disabled={isSubmitting || loading}
                 required

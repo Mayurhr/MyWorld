@@ -10,8 +10,8 @@ export function useSocialLinks() {
     let mounted = true;
     getSocialLinks(false)
       .then((data) => {
-        if (mounted && data && data.length > 0) {
-          setSocialLinks(data);
+        if (mounted) {
+          if (data) setSocialLinks(data);
           setLoading(false);
         }
       })

@@ -26,6 +26,7 @@ export const AdminCertificates: React.FC = () => {
   const [eventPhotoInput, setEventPhotoInput] = useState<string>('');
   const [uploadedEventPhotoPaths, setUploadedEventPhotoPaths] = useState<Record<string, string>>({});
   const [isSaving, setIsSaving] = useState<boolean>(false);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   // Drive Picker modal state
   const [drivePickerState, setDrivePickerState] = useState<{
@@ -112,11 +113,12 @@ export const AdminCertificates: React.FC = () => {
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingCert || !editingCert.title?.trim()) {
-      alert('Please provide a certificate title.');
+      setActionError('Please provide a certificate title.');
       return;
     }
 
     try {
+      setActionError(null);
       setIsSaving(true);
       await saveCertificate(editingCert);
       if (editingCert.status === 'published') {
@@ -136,7 +138,7 @@ export const AdminCertificates: React.FC = () => {
       setEditingCert(null);
       await loadAllCertificates();
     } catch (err: any) {
-      alert(`Failed to save certificate: ${err.message}`);
+      setActionError(`Failed to save certificate: ${err.message}`);
     } finally {
       setIsSaving(false);
     }
@@ -145,21 +147,23 @@ export const AdminCertificates: React.FC = () => {
   const handleDelete = async () => {
     if (!deleteTarget) return;
     try {
+      setActionError(null);
       await deleteCertificate(deleteTarget.id);
       setDeleteTarget(null);
       await loadAllCertificates();
     } catch (err: any) {
-      alert(`Failed to delete certificate: ${err.message}`);
+      setActionError(`Failed to delete certificate: ${err.message}`);
     }
   };
 
   const handleTogglePublish = async (cert: CertificateItem) => {
     const nextStatus = cert.status === 'published' ? 'draft' : 'published';
     try {
+      setActionError(null);
       await saveCertificate({ ...cert, status: nextStatus });
       await loadAllCertificates();
     } catch (err: any) {
-      alert(`Failed to update status: ${err.message}`);
+      setActionError(`Failed to update status: ${err.message}`);
     }
   };
 
@@ -244,6 +248,34 @@ export const AdminCertificates: React.FC = () => {
           <span>Add New Certificate</span>
         </button>
       </div>
+
+      {actionError && (
+        <div
+          role="alert"
+          style={{
+            padding: '12px 16px',
+            marginBottom: '18px',
+            borderRadius: '10px',
+            backgroundColor: 'rgba(239, 68, 68, 0.14)',
+            border: '1px solid rgba(239, 68, 68, 0.35)',
+            color: '#fca5a5',
+            fontSize: '0.86rem',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '10px',
+          }}
+        >
+          <span>{actionError}</span>
+          <button
+            type="button"
+            onClick={() => setActionError(null)}
+            style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer' }}
+          >
+            ✕
+          </button>
+        </div>
+      )}
 
       {/* Filters Toolbar */}
       <div

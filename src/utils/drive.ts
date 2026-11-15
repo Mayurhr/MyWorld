@@ -300,9 +300,12 @@ export function resolvePlayablePdfUrl(
   if (!url) return '';
   const directAllowed = options?.directPdfAllowed === true;
 
-  // 1. Preserve Google Drive URLs completely untouched
+  // 1. Preserve Google Drive and local static PDF URLs untouched
   if (!isCloudinaryUrl(url) && !isCloudinaryPdfBridgeUrl(url)) {
-    return options?.download ? getDocumentDownloadUrl(url) : getGoogleDrivePdfPreviewUrl(url);
+    if (options?.download) return getDocumentDownloadUrl(url);
+    return options?.forIframeEmbed === false
+      ? getGoogleDriveDirectViewUrl(url)
+      : getGoogleDrivePdfPreviewUrl(url);
   }
 
   // 2. Direct Cloudinary CDN delivery (only if verified allowed, and not embedding in an iframe where nested sandbox blocks plugins)

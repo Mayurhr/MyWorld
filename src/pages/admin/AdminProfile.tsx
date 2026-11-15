@@ -8,7 +8,8 @@ export const AdminProfile: React.FC = () => {
   const [profile, setProfile] = useState<ProfileData | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [isSaving, setIsSaving] = useState<boolean>(false);
-  const [saveSuccess, setSaveSuccess] = useState<boolean>(false);
+  const [saveSuccess, setSaveSuccess] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [imgPreviewError, setImgPreviewError] = useState<boolean>(false);
   const [isDrivePickerOpen, setIsDrivePickerOpen] = useState<boolean>(false);
 
@@ -48,25 +49,30 @@ export const AdminProfile: React.FC = () => {
     setProfile({ ...profile, aboutParagraphs: updated });
   };
 
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!profile) return;
-
+  const persistProfileChanges = async (nextProfile: ProfileData, successMsg: string) => {
     try {
       setIsSaving(true);
-      setSaveSuccess(false);
-      const saved = await saveProfile(profile);
+      setSaveSuccess(null);
+      setSaveError(null);
+      const saved = await saveProfile(nextProfile);
+      setProfile(saved);
       const activePubId = saved.profileImagePublicId || saved.profileImageStoragePath;
       if (saved.status === 'published' && activePubId) {
         await publishMediaAssetByPublicId(activePubId);
       }
-      setSaveSuccess(true);
-      setTimeout(() => setSaveSuccess(false), 4000);
+      setSaveSuccess(successMsg);
+      setTimeout(() => setSaveSuccess(null), 4000);
     } catch (err: any) {
-      alert(`Failed to save profile: ${err.message}`);
+      setSaveError(`Failed to save profile: ${err.message}`);
     } finally {
       setIsSaving(false);
     }
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!profile) return;
+    await persistProfileChanges(profile, 'Profile updated and saved successfully.');
   };
 
   if (loading || !profile) {
@@ -101,11 +107,52 @@ export const AdminProfile: React.FC = () => {
             marginBottom: '20px',
             display: 'flex',
             alignItems: 'center',
+            justifyContent: 'space-between',
             gap: '8px',
           }}
         >
-          <i className="fas fa-check-circle"></i>
-          <span>Profile updated and saved successfully.</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <i className="fas fa-check-circle"></i>
+            <span>{saveSuccess}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setSaveSuccess(null)}
+            style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer' }}
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
+      {saveError && (
+        <div
+          role="alert"
+          style={{
+            padding: '14px 18px',
+            backgroundColor: 'rgba(239, 68, 68, 0.15)',
+            border: '1px solid rgba(239, 68, 68, 0.35)',
+            borderRadius: '12px',
+            color: '#fca5a5',
+            fontSize: '0.9rem',
+            marginBottom: '20px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '8px',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <i className="fas fa-exclamation-circle"></i>
+            <span>{saveError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setSaveError(null)}
+            style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer' }}
+          >
+            ✕
+          </button>
         </div>
       )}
 
@@ -179,26 +226,36 @@ export const AdminProfile: React.FC = () => {
             defaultPublishImmediately={true}
             label="Upload Profile Picture from Laptop / Phone"
             helperText="Uploads persistently to Cloudinary. Your existing Google Drive profile image link stays active unless replaced."
-            onUploaded={(asset) => {
+            onUploaded={async (asset) => {
               setImgPreviewError(false);
-              setProfile({
+              const nextProfile: ProfileData = {
                 ...profile,
                 profileImageUrl: asset.downloadUrl,
                 profileImagePublicId: asset.publicId,
                 profileImageResourceType: asset.cloudinaryResourceType,
                 profileImageStoragePath: asset.publicId,
-              });
+              };
+              setProfile(nextProfile);
+              await persistProfileChanges(
+                nextProfile,
+                'Profile picture uploaded and saved permanently.'
+              );
             }}
-            onDeleted={() => {
+            onDeleted={async () => {
               setImgPreviewError(false);
-              setProfile({
+              const nextProfile: ProfileData = {
                 ...profile,
                 profileImageUrl:
                   'https://drive.google.com/thumbnail?id=1EUeICFZ7u0iSG1M5HDmMMpz19uExqvo-&sz=w2000',
                 profileImagePublicId: undefined,
                 profileImageResourceType: undefined,
                 profileImageStoragePath: undefined,
-              });
+              };
+              setProfile(nextProfile);
+              await persistProfileChanges(
+                nextProfile,
+                'Profile picture removed and changes saved.'
+              );
             }}
           />
 

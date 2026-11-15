@@ -2,7 +2,7 @@ import type { Project } from '../types.ts';
 
 export const projects: Project[] = [
   {
-    title: 'Smart AI Travel Planner',
+    title: 'Smart AI Travel Planner – Intelligent Travel & Booking Management System',
     description:
       'An AI-powered travel planning platform that helps users plan and manage complete trips through intelligent itinerary generation, travel recommendations, budget management, and an AI travel assistant. It combines AI agent orchestration with travel-related services to create a comprehensive travel-planning experience.',
     cardDescription:
@@ -34,6 +34,29 @@ export const projects: Project[] = [
     ],
     github: 'https://github.com/Mayurhr/Smart-AI-Travel-Planner.git',
     demo: 'https://smart-ai-travel-planner.ai.studio/',
+    featured: true,
+  },
+  {
+    title: 'Digital Vision Companion – AI Assistive Vision System',
+    description:
+      'An AI-powered assistive vision system that uses real-time object detection, OCR and voice feedback to help visually impaired users navigate and read text.',
+    image: 'https://www.orcam.com/media/AI_Assistive_Technology_for_low_vision.webp',
+    category: 'web',
+    tech: ['HTML', 'CSS', 'JavaScript', 'TensorFlow.js', 'COCO-SSD', 'Tesseract.js'],
+    github: 'https://github.com/bharath2957s/Digital-Vision-Companion.git',
+    demo: 'https://digital-vision-companion.web.app/',
+    featured: true,
+  },
+  {
+    title: 'MedScript AI – AI-Powered Prescription Validator',
+    description:
+      'An AI-powered prescription validator that scans medical prescriptions and generates intelligent medication analysis.',
+    image:
+      'https://cdn.analyticsvidhya.com/wp-content/uploads/2025/03/Building-a-Medical-Prescription-Scanner-using-PaliGemma-2-Mix-.webp',
+    category: 'ai',
+    tech: ['React', 'TypeScript', 'Tailwind CSS', 'Gemini AI', 'OCR'],
+    github: 'https://github.com/mazino2957s/Medscript-ai.git',
+    featured: true,
   },
   {
     title: 'Fitness Tracker',
@@ -44,6 +67,7 @@ export const projects: Project[] = [
     category: 'web',
     tech: ['HTML', 'CSS', 'JavaScript', 'node.js'],
     github: 'https://github.com/bharath2957s/Advance-fitness-tracker',
+    featured: false,
   },
   {
     title: 'Blood Management System',
@@ -54,26 +78,7 @@ export const projects: Project[] = [
     category: 'web',
     tech: ['HTML', 'CSS', 'JavaScript', 'Python'],
     github: 'https://github.com/Mayurhr/blood_management_system',
-  },
-  {
-    title: 'Digital Vision Companion',
-    description:
-      'An AI-powered assistive vision system that uses real-time object detection, OCR and voice feedback to help visually impaired users navigate and read text.',
-    image: 'https://www.orcam.com/media/AI_Assistive_Technology_for_low_vision.webp',
-    category: 'web',
-    tech: ['HTML', 'CSS', 'JavaScript', 'TensorFlow.js', 'COCO-SSD', 'Tesseract.js'],
-    github: 'https://github.com/bharath2957s/Digital-Vision-Companion.git',
-    demo: 'https://digital-vision-companion.web.app/',
-  },
-  {
-    title: 'MedScript AI',
-    description:
-      'An AI-powered prescription validator that scans medical prescriptions and generates intelligent medication analysis.',
-    image:
-      'https://cdn.analyticsvidhya.com/wp-content/uploads/2025/03/Building-a-Medical-Prescription-Scanner-using-PaliGemma-2-Mix-.webp',
-    category: 'ai',
-    tech: ['React', 'TypeScript', 'Tailwind CSS', 'Gemini AI', 'OCR'],
-    github: 'https://github.com/mazino2957s/Medscript-ai.git',
+    featured: false,
   },
   {
     title: 'Customer Review Intelligence System',
@@ -86,6 +91,7 @@ export const projects: Project[] = [
     github:
       'https://github.com/mazino2957s/Agentic-AI-A-Multi-Agent-Customer-Review-Intelligence-System.git',
     videoDemo: 'assest/videos/demo.mp4',
+    featured: false,
   },
   {
     title: 'VaultX',
@@ -106,6 +112,7 @@ export const projects: Project[] = [
       'Tailwind CSS',
     ],
     github: 'https://github.com/bharath2957s/VaultX',
+    featured: false,
   },
   {
     title: 'Service Hub',
@@ -116,5 +123,6 @@ export const projects: Project[] = [
     category: 'web',
     tech: ['React', 'Node.js', 'Express.js', 'MongoDB'],
     github: 'https://github.com/Mayurhr/serviceHub.git',
+    featured: false,
   },
 ];

@@ -1,6 +1,16 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import {
+  initFirestoreAdmin,
+  isFirestoreAdminReady,
+  readFirestoreDoc,
+  readFirestoreCollection,
+  upsertFirestoreDoc,
+  commitFirestoreBatchOps,
+  getPersistenceStatus,
+  type PersistenceStatus,
+} from './firestoreDb.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -225,12 +235,11 @@ const DEFAULT_PROFILE: ProfileData = {
 
 const DEFAULT_RESUME: ResumeData = {
   id: 'main',
-  resumePdfUrl: 'https://drive.google.com/file/d/1mQIj4WNOSE7aTStKP8wON80vGggYgZeY/preview',
-  downloadUrl: 'https://drive.google.com/uc?export=download&id=1mQIj4WNOSE7aTStKP8wON80vGggYgZeY',
+  resumePdfUrl: '/assets/aistudio/Mayur_HR_resume_44a21ff2.pdf',
+  downloadUrl: '/assets/aistudio/Mayur_HR_resume_44a21ff2.pdf',
+  fileName: 'Mayur_HR_resume.pdf',
   status: 'published',
 };
-
-
 
 /**
  * Initializes store from bundled data if not already existing.
@@ -241,7 +250,7 @@ function initializeDefaultStore(): PortfolioStore {
     ...p,
     status: 'published',
     order: idx + 1,
-    featured: idx === 0,
+    featured: typeof p.featured === 'boolean' ? p.featured : idx < 3,
   }));
 
   const initialCertificates: CertificateItem[] = (bundledCerts as any[]).map((c, idx) => ({
@@ -274,7 +283,253 @@ function initializeDefaultStore(): PortfolioStore {
   };
 }
 
-export function loadStore(): PortfolioStore {
+let _activeStore: PortfolioStore | null = null;
+let _storageInitialized = false;
+
+function normalizeStoreFields(parsed: any): { store: PortfolioStore; repaired: boolean } {
+  let repaired = false;
+
+  if (!Array.isArray(parsed.projects)) {
+    parsed.projects = [];
+    repaired = true;
+  }
+  if (!Array.isArray(parsed.certificates)) {
+    parsed.certificates = [];
+    repaired = true;
+  }
+  if (!parsed.qualifications || !Array.isArray(parsed.qualifications) || parsed.qualifications.length === 0) {
+    parsed.qualifications = DEFAULT_QUALIFICATIONS;
+    repaired = true;
+  }
+  if (!parsed.skillCategories || !Array.isArray(parsed.skillCategories) || parsed.skillCategories.length === 0) {
+    parsed.skillCategories = DEFAULT_SKILL_CATEGORIES;
+    repaired = true;
+  }
+  if (!parsed.socialLinks || !Array.isArray(parsed.socialLinks) || parsed.socialLinks.length === 0) {
+    parsed.socialLinks = DEFAULT_SOCIAL_LINKS;
+    repaired = true;
+  }
+  if (!parsed.profile || !parsed.profile.name) {
+    parsed.profile = DEFAULT_PROFILE;
+    repaired = true;
+  }
+  if (!parsed.resume || !parsed.resume.resumePdfUrl) {
+    parsed.resume = DEFAULT_RESUME;
+    repaired = true;
+  }
+
+  if (!Array.isArray(parsed.mediaAssets)) {
+    parsed.mediaAssets = [];
+    repaired = true;
+  } else {
+    parsed.mediaAssets = parsed.mediaAssets.map((m: any) => {
+      const publicId = m?.publicId || m?.storagePath || m?.id;
+      if (!m?.publicId && publicId) {
+        repaired = true;
+      }
+      return {
+        ...m,
+        publicId,
+      };
+    });
+  }
+
+  if (!Array.isArray(parsed.messages)) {
+    parsed.messages = [];
+    repaired = true;
+  } else {
+    parsed.messages = parsed.messages.map((m: any) => {
+      const readFlag = Boolean(m?.isRead) || m?.status === 'read';
+      if (typeof m?.isRead !== 'boolean' || (m?.status !== 'read' && m?.status !== 'unread')) {
+        repaired = true;
+      }
+      return {
+        ...m,
+        isRead: readFlag,
+        status: readFlag ? 'read' : 'unread',
+        readAt: readFlag ? (m.readAt || m.timestamp) : undefined,
+      };
+    });
+  }
+
+  if (!Array.isArray(parsed.analyticsEvents)) {
+    parsed.analyticsEvents = [];
+  }
+
+  if (!parsed.lastUpdated) {
+    parsed.lastUpdated = new Date().toISOString();
+    repaired = true;
+  }
+
+  return { store: parsed as PortfolioStore, repaired };
+}
+
+const LEGACY_RESUME_IDS = ['1P2JhppV_rbaSUr1n4SApDIlYIkR03dpH', '1mQIj4WNOSE7aTStKP8wON80vGggYgZeY'];
+const ATTACHED_RESUME_URL = '/assets/aistudio/Mayur_HR_resume_44a21ff2.pdf';
+const FEATURED_PROJECTS_MIGRATION_KEY = 'featured_projects_v1_2026_11';
+const ATTACHED_RESUME_MIGRATION_KEY = 'attached_resume_mayur_hr_v1_2026_11_15';
+
+function applyContentMigrationsInMemory(
+  store: PortfolioStore,
+  appliedKeys: Set<string>
+): {
+  changedResume: boolean;
+  changedQualifications: QualificationItem[];
+  changedProjects: ProjectItem[];
+  newlyAppliedKeys: string[];
+} {
+  const nowIso = new Date().toISOString();
+  let changedResume = false;
+  const changedQualifications: QualificationItem[] = [];
+  const changedProjects: ProjectItem[] = [];
+  const newlyAppliedKeys: string[] = [];
+
+  // 1. Update resume to the attached Mayur_HR_resume.pdf once (and replace any legacy Drive resume IDs)
+  const rUrl = store.resume?.resumePdfUrl || '';
+  const dUrl = store.resume?.downloadUrl || '';
+  const hasLegacyResumeUrl = LEGACY_RESUME_IDS.some((id) => rUrl.includes(id) || dUrl.includes(id));
+  if (hasLegacyResumeUrl || !appliedKeys.has(ATTACHED_RESUME_MIGRATION_KEY)) {
+    const existingHistory = Array.isArray(store.resume?.history)
+      ? [...store.resume.history]
+      : [];
+    if (
+      rUrl &&
+      rUrl !== ATTACHED_RESUME_URL &&
+      !LEGACY_RESUME_IDS.some((id) => rUrl.includes(id)) &&
+      !existingHistory.some((h) => h.resumePdfUrl === rUrl)
+    ) {
+      existingHistory.unshift({
+        id: `res_${Date.now()}`,
+        resumePdfUrl: rUrl,
+        downloadUrl: dUrl || rUrl,
+        ...(store.resume?.cloudinaryUrl ? { cloudinaryUrl: store.resume.cloudinaryUrl } : {}),
+        ...(store.resume?.publicId ? { publicId: store.resume.publicId } : {}),
+        ...(store.resume?.cloudinaryResourceType
+          ? { cloudinaryResourceType: store.resume.cloudinaryResourceType }
+          : {}),
+        fileName: store.resume?.fileName || 'Previous Resume.pdf',
+        source: store.resume?.cloudinaryUrl
+          ? 'cloudinary'
+          : rUrl.includes('drive.google.com')
+            ? 'drive'
+            : 'url',
+        savedAt: store.resume?.updatedAt || nowIso,
+      });
+    }
+
+    if (
+      store.resume?.resumePdfUrl !== ATTACHED_RESUME_URL ||
+      store.resume?.downloadUrl !== ATTACHED_RESUME_URL ||
+      store.resume?.cloudinaryUrl ||
+      store.resume?.fileName !== 'Mayur_HR_resume.pdf'
+    ) {
+      store.resume = {
+        id: 'main',
+        resumePdfUrl: ATTACHED_RESUME_URL,
+        downloadUrl: ATTACHED_RESUME_URL,
+        fileName: 'Mayur_HR_resume.pdf',
+        status: store.resume?.status || 'published',
+        updatedAt: nowIso,
+        ...(existingHistory.length > 0 ? { history: existingHistory.slice(0, 15) } : {}),
+      };
+      changedResume = true;
+    }
+
+    if (!appliedKeys.has(ATTACHED_RESUME_MIGRATION_KEY)) {
+      appliedKeys.add(ATTACHED_RESUME_MIGRATION_KEY);
+      newlyAppliedKeys.push(ATTACHED_RESUME_MIGRATION_KEY);
+    }
+  }
+
+  // 2. Update B.E. qualification degree & specialization if still using old values
+  const qualTarget = store.qualifications.find(
+    (q) =>
+      q.id === 'qual_003' ||
+      q.degree === 'Bachelor of Engineering in Information Science & Engineering' ||
+      q.specialization === 'Python & Web Development'
+  );
+  if (
+    qualTarget &&
+    (qualTarget.degree === 'Bachelor of Engineering in Information Science & Engineering' ||
+      qualTarget.specialization === 'Python & Web Development')
+  ) {
+    qualTarget.degree = 'Bachelor of Engineering';
+    qualTarget.specialization = 'Information Science & Engineering';
+    if (qualTarget.description) {
+      qualTarget.description = qualTarget.description.replace(
+        /Specializing in Python & Web Development/gi,
+        'Specializing in Information Science & Engineering'
+      );
+    }
+    qualTarget.updatedAt = nowIso;
+    changedQualifications.push(qualTarget);
+  }
+
+  // 3. One-time featured projects update (top 3 featured with full titles, no duplicates/deletions)
+  if (!appliedKeys.has(FEATURED_PROJECTS_MIGRATION_KEY) && store.projects.length > 0) {
+    const featuredSpecs = [
+      {
+        matchPrefix: 'smart ai travel planner',
+        fullTitle: 'Smart AI Travel Planner – Intelligent Travel & Booking Management System',
+        order: 1,
+      },
+      {
+        matchPrefix: 'digital vision companion',
+        fullTitle: 'Digital Vision Companion – AI Assistive Vision System',
+        order: 2,
+      },
+      {
+        matchPrefix: 'medscript ai',
+        fullTitle: 'MedScript AI – AI-Powered Prescription Validator',
+        order: 3,
+      },
+    ];
+
+    const matchedIds = new Set<string>();
+    for (const spec of featuredSpecs) {
+      const proj = store.projects.find((p) =>
+        (p.title || '').toLowerCase().startsWith(spec.matchPrefix)
+      );
+      if (proj) {
+        matchedIds.add(proj.id);
+        proj.title = spec.fullTitle;
+        proj.featured = true;
+        proj.order = spec.order;
+        proj.updatedAt = nowIso;
+        changedProjects.push(proj);
+      }
+    }
+
+    let nextOrder = 4;
+    const remaining = store.projects
+      .filter((p) => !matchedIds.has(p.id))
+      .sort((a, b) => (a.order || 999) - (b.order || 999));
+
+    for (const proj of remaining) {
+      if (proj.featured !== false || proj.order !== nextOrder) {
+        proj.featured = false;
+        proj.order = nextOrder;
+        proj.updatedAt = nowIso;
+        changedProjects.push(proj);
+      } else {
+        proj.featured = false;
+      }
+      nextOrder++;
+    }
+
+    store.projects.sort((a, b) => (a.order || 999) - (b.order || 999));
+    appliedKeys.add(FEATURED_PROJECTS_MIGRATION_KEY);
+    newlyAppliedKeys.push(FEATURED_PROJECTS_MIGRATION_KEY);
+  }
+
+  if (changedResume || changedQualifications.length > 0 || changedProjects.length > 0) {
+    store.lastUpdated = nowIso;
+  }
+
+  return { changedResume, changedQualifications, changedProjects, newlyAppliedKeys };
+}
+
+function loadLocalStoreFile(): PortfolioStore {
   try {
     if (!fs.existsSync(DATA_DIR)) {
       fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -284,83 +539,614 @@ export function loadStore(): PortfolioStore {
       const content = fs.readFileSync(STORE_FILE, 'utf-8');
       const parsed = JSON.parse(content);
       if (parsed.projects && parsed.certificates) {
-        let needsSave = false;
-
-        if (!parsed.qualifications || !Array.isArray(parsed.qualifications) || parsed.qualifications.length === 0) {
-          parsed.qualifications = DEFAULT_QUALIFICATIONS;
-          needsSave = true;
+        const { store, repaired } = normalizeStoreFields(parsed);
+        const appliedKeys = new Set<string>(
+          Array.isArray(parsed.appliedMigrations) ? parsed.appliedMigrations : []
+        );
+        const migrated = applyContentMigrationsInMemory(store, appliedKeys);
+        if (
+          repaired ||
+          migrated.changedResume ||
+          migrated.changedQualifications.length > 0 ||
+          migrated.changedProjects.length > 0 ||
+          migrated.newlyAppliedKeys.length > 0
+        ) {
+          (store as any).appliedMigrations = Array.from(appliedKeys);
+          writeLocalStoreFile(store);
         }
-
-        if (!parsed.skillCategories || !Array.isArray(parsed.skillCategories) || parsed.skillCategories.length === 0) {
-          parsed.skillCategories = DEFAULT_SKILL_CATEGORIES;
-          needsSave = true;
-        }
-
-        if (!parsed.socialLinks || !Array.isArray(parsed.socialLinks) || parsed.socialLinks.length === 0) {
-          parsed.socialLinks = DEFAULT_SOCIAL_LINKS;
-          needsSave = true;
-        }
-
-        if (!Array.isArray(parsed.mediaAssets)) {
-          parsed.mediaAssets = [];
-          needsSave = true;
-        } else {
-          parsed.mediaAssets = parsed.mediaAssets.map((m: any) => {
-            const publicId = m?.publicId || m?.storagePath || m?.id;
-            if (!m?.publicId && publicId) {
-              needsSave = true;
-            }
-            return {
-              ...m,
-              publicId,
-            };
-          });
-        }
-
-        if (!Array.isArray(parsed.messages)) {
-          parsed.messages = [];
-          needsSave = true;
-        } else {
-          parsed.messages = parsed.messages.map((m: any) => {
-            const readFlag = Boolean(m?.isRead) || m?.status === 'read';
-            if (typeof m?.isRead !== 'boolean' || (m?.status !== 'read' && m?.status !== 'unread')) {
-              needsSave = true;
-            }
-            return {
-              ...m,
-              isRead: readFlag,
-              status: readFlag ? 'read' : 'unread',
-              readAt: readFlag ? (m.readAt || m.timestamp) : undefined,
-            };
-          });
-        }
-
-        if (needsSave) {
-          saveStore(parsed);
-        }
-
-        return parsed as PortfolioStore;
+        return store;
       }
     }
   } catch (err) {
-    console.error('[Store] Error reading store file:', err);
+    console.error('[Store] Error reading local store file:', err);
   }
 
-  // Generate and persist default store
   const store = initializeDefaultStore();
-  saveStore(store);
+  (store as any).appliedMigrations = [FEATURED_PROJECTS_MIGRATION_KEY, ATTACHED_RESUME_MIGRATION_KEY];
+  writeLocalStoreFile(store);
   return store;
 }
 
-export function saveStore(store: PortfolioStore): void {
+function writeLocalStoreFile(store: PortfolioStore): void {
   try {
     if (!fs.existsSync(DATA_DIR)) {
       fs.mkdirSync(DATA_DIR, { recursive: true });
     }
-    store.lastUpdated = new Date().toISOString();
     fs.writeFileSync(STORE_FILE, JSON.stringify(store, null, 2), 'utf-8');
   } catch (err) {
-    console.error('[Store] Failed to write store file:', err);
-    throw err;
+    console.warn('[Store] Non-fatal local cache write failure:', err);
   }
 }
+
+export function getStorageStatus(): PersistenceStatus {
+  return getPersistenceStatus();
+}
+
+export async function initStorage(): Promise<PortfolioStore> {
+  if (_storageInitialized && _activeStore) {
+    return _activeStore;
+  }
+
+  initFirestoreAdmin();
+  const localSeed = loadLocalStoreFile();
+
+  if (!isFirestoreAdminReady()) {
+    _activeStore = localSeed;
+    _storageInitialized = true;
+    return _activeStore;
+  }
+
+  try {
+    const [
+      metaDoc,
+      migrationsDoc,
+      profileDoc,
+      resumeDoc,
+      projectsDocs,
+      certificatesDocs,
+      qualificationsDocs,
+      skillsDocs,
+      socialLinksDocs,
+      mediaDocs,
+      messagesDocs,
+      analyticsDocs,
+    ] = await Promise.all([
+      readFirestoreDoc<{ lastUpdated?: string; analyticsResetAt?: number; seededAt?: string }>(
+        'system_config',
+        'portfolio_meta'
+      ),
+      readFirestoreDoc<{ keys?: string[] }>('system_config', 'content_migrations'),
+      readFirestoreDoc<ProfileData>('profile', 'main'),
+      readFirestoreDoc<ResumeData>('resume', 'main'),
+      readFirestoreCollection<ProjectItem>('projects'),
+      readFirestoreCollection<CertificateItem>('certificates'),
+      readFirestoreCollection<QualificationItem>('qualifications'),
+      readFirestoreCollection<SkillCategoryItem>('skills'),
+      readFirestoreCollection<SocialLinkItem>('socialLinks'),
+      readFirestoreCollection<MediaAssetRecord>('media_assets'),
+      readFirestoreCollection<ContactMessage>('messages'),
+      readFirestoreCollection<AnalyticsEvent>('analytics_events'),
+    ]);
+
+    const hasExistingFirestoreData = Boolean(
+      metaDoc ||
+        profileDoc ||
+        resumeDoc ||
+        projectsDocs.length > 0 ||
+        certificatesDocs.length > 0 ||
+        qualificationsDocs.length > 0 ||
+        skillsDocs.length > 0 ||
+        socialLinksDocs.length > 0 ||
+        mediaDocs.length > 0 ||
+        messagesDocs.length > 0
+    );
+
+    if (hasExistingFirestoreData) {
+      const hydratedRaw: any = {
+        projects: projectsDocs.sort((a, b) => (a.order || 999) - (b.order || 999)),
+        certificates: certificatesDocs.sort((a, b) => (a.order || 999) - (b.order || 999)),
+        qualifications:
+          qualificationsDocs.length > 0
+            ? qualificationsDocs.sort((a, b) => (a.order || 999) - (b.order || 999))
+            : localSeed.qualifications,
+        skillCategories:
+          skillsDocs.length > 0
+            ? skillsDocs.sort((a, b) => (a.order || 999) - (b.order || 999))
+            : localSeed.skillCategories,
+        socialLinks:
+          socialLinksDocs.length > 0
+            ? socialLinksDocs.sort((a, b) => (a.order || 999) - (b.order || 999))
+            : localSeed.socialLinks,
+        profile: profileDoc ? { ...profileDoc, id: 'main' } : localSeed.profile,
+        resume: resumeDoc ? { ...resumeDoc, id: 'main' } : localSeed.resume,
+        mediaAssets: mediaDocs.sort(
+          (a, b) =>
+            new Date(b.updatedAt || b.createdAt || 0).getTime() -
+            new Date(a.updatedAt || a.createdAt || 0).getTime()
+        ),
+        messages: messagesDocs.sort(
+          (a, b) => new Date(b.timestamp || 0).getTime() - new Date(a.timestamp || 0).getTime()
+        ),
+        analyticsEvents: analyticsDocs
+          .sort((a, b) => new Date(a.timestamp || 0).getTime() - new Date(b.timestamp || 0).getTime())
+          .slice(-5000),
+        ...(typeof metaDoc?.analyticsResetAt === 'number'
+          ? { analyticsResetAt: metaDoc.analyticsResetAt }
+          : {}),
+        lastUpdated: metaDoc?.lastUpdated || new Date().toISOString(),
+      };
+
+      const { store } = normalizeStoreFields(hydratedRaw);
+      const appliedKeys = new Set<string>(
+        Array.isArray(migrationsDoc?.keys) ? migrationsDoc.keys : []
+      );
+      const migrated = applyContentMigrationsInMemory(store, appliedKeys);
+
+      if (
+        migrated.changedResume ||
+        migrated.changedQualifications.length > 0 ||
+        migrated.changedProjects.length > 0 ||
+        migrated.newlyAppliedKeys.length > 0
+      ) {
+        const ops: Array<
+          | { type: 'set'; collection: string; id: string; data: Record<string, any> }
+          | { type: 'delete'; collection: string; id: string }
+        > = [];
+        if (migrated.changedResume) {
+          ops.push({ type: 'set', collection: 'resume', id: 'main', data: store.resume });
+        }
+        for (const q of migrated.changedQualifications) {
+          ops.push({ type: 'set', collection: 'qualifications', id: q.id, data: q });
+        }
+        for (const p of migrated.changedProjects) {
+          ops.push({ type: 'set', collection: 'projects', id: p.id, data: p });
+        }
+        ops.push({
+          type: 'set',
+          collection: 'system_config',
+          id: 'content_migrations',
+          data: { keys: Array.from(appliedKeys), updatedAt: store.lastUpdated },
+        });
+        ops.push({
+          type: 'set',
+          collection: 'system_config',
+          id: 'portfolio_meta',
+          data: {
+            lastUpdated: store.lastUpdated,
+            ...(typeof store.analyticsResetAt === 'number'
+              ? { analyticsResetAt: store.analyticsResetAt }
+              : {}),
+          },
+        });
+        await commitFirestoreBatchOps(ops);
+        console.log(
+          `[Store] Applied Cloud Firestore content updates (resume=${migrated.changedResume}, quals=${migrated.changedQualifications.length}, projects=${migrated.changedProjects.length}).`
+        );
+      }
+
+      (store as any).appliedMigrations = Array.from(appliedKeys);
+      _activeStore = store;
+      _storageInitialized = true;
+      writeLocalStoreFile(store);
+      console.log(
+        `[Store] Hydrated from Cloud Firestore (${store.projects.length} projects, ${store.certificates.length} certificates, ${store.mediaAssets?.length || 0} media assets).`
+      );
+      return store;
+    }
+
+    // Fresh Cloud Firestore instance: seed once from initial defaults/local seed
+    await syncStoreToFirestoreInternal(localSeed, true);
+    await upsertFirestoreDoc('system_config', 'content_migrations', {
+      keys: [FEATURED_PROJECTS_MIGRATION_KEY],
+      updatedAt: localSeed.lastUpdated,
+    });
+    _activeStore = localSeed;
+    _storageInitialized = true;
+    console.log('[Store] Seeded fresh Cloud Firestore database from portfolio defaults.');
+    return localSeed;
+  } catch (err) {
+    console.error('[Store] Failed hydrating from Cloud Firestore, falling back to local file:', err);
+    _activeStore = localSeed;
+    _storageInitialized = true;
+    return localSeed;
+  }
+}
+
+async function syncStoreToFirestoreInternal(store: PortfolioStore, forceAll = false): Promise<void> {
+  if (!isFirestoreAdminReady()) return;
+
+  const ops: Array<
+    | { type: 'set'; collection: string; id: string; data: Record<string, any> }
+    | { type: 'delete'; collection: string; id: string }
+  > = [];
+
+  if (forceAll) {
+    ops.push({ type: 'set', collection: 'profile', id: 'main', data: { ...store.profile, id: 'main' } });
+    ops.push({ type: 'set', collection: 'resume', id: 'main', data: { ...store.resume, id: 'main' } });
+    for (const p of store.projects) {
+      if (p.id) ops.push({ type: 'set', collection: 'projects', id: p.id, data: p });
+    }
+    for (const c of store.certificates) {
+      if (c.id) ops.push({ type: 'set', collection: 'certificates', id: c.id, data: c });
+    }
+    for (const q of store.qualifications) {
+      if (q.id) ops.push({ type: 'set', collection: 'qualifications', id: q.id, data: q });
+    }
+    for (const s of store.skillCategories) {
+      if (s.id) ops.push({ type: 'set', collection: 'skills', id: s.id, data: s });
+    }
+    for (const l of store.socialLinks) {
+      if (l.id) ops.push({ type: 'set', collection: 'socialLinks', id: l.id, data: l });
+    }
+    for (const m of store.mediaAssets || []) {
+      if (m.id) ops.push({ type: 'set', collection: 'media_assets', id: m.id, data: m });
+    }
+    for (const msg of store.messages || []) {
+      if (msg.id) ops.push({ type: 'set', collection: 'messages', id: msg.id, data: msg });
+    }
+    ops.push({
+      type: 'set',
+      collection: 'system_config',
+      id: 'portfolio_meta',
+      data: {
+        lastUpdated: store.lastUpdated || new Date().toISOString(),
+        ...(typeof store.analyticsResetAt === 'number' ? { analyticsResetAt: store.analyticsResetAt } : {}),
+        seededAt: new Date().toISOString(),
+      },
+    });
+    await commitFirestoreBatchOps(ops);
+    return;
+  }
+
+  // Non-destructive sync: only fill missing collections/docs
+  const [profileDoc, resumeDoc, projDocs, certDocs, qualDocs, skillDocs, socialDocs] = await Promise.all([
+    readFirestoreDoc('profile', 'main'),
+    readFirestoreDoc('resume', 'main'),
+    readFirestoreCollection('projects'),
+    readFirestoreCollection('certificates'),
+    readFirestoreCollection('qualifications'),
+    readFirestoreCollection('skills'),
+    readFirestoreCollection('socialLinks'),
+  ]);
+
+  if (!profileDoc && store.profile) {
+    ops.push({ type: 'set', collection: 'profile', id: 'main', data: { ...store.profile, id: 'main' } });
+  }
+  if (!resumeDoc && store.resume) {
+    ops.push({ type: 'set', collection: 'resume', id: 'main', data: { ...store.resume, id: 'main' } });
+  }
+  if (projDocs.length === 0) {
+    for (const p of store.projects) {
+      if (p.id) ops.push({ type: 'set', collection: 'projects', id: p.id, data: p });
+    }
+  }
+  if (certDocs.length === 0) {
+    for (const c of store.certificates) {
+      if (c.id) ops.push({ type: 'set', collection: 'certificates', id: c.id, data: c });
+    }
+  }
+  if (qualDocs.length === 0) {
+    for (const q of store.qualifications) {
+      if (q.id) ops.push({ type: 'set', collection: 'qualifications', id: q.id, data: q });
+    }
+  }
+  if (skillDocs.length === 0) {
+    for (const s of store.skillCategories) {
+      if (s.id) ops.push({ type: 'set', collection: 'skills', id: s.id, data: s });
+    }
+  }
+  if (socialDocs.length === 0) {
+    for (const l of store.socialLinks) {
+      if (l.id) ops.push({ type: 'set', collection: 'socialLinks', id: l.id, data: l });
+    }
+  }
+
+  ops.push({
+    type: 'set',
+    collection: 'system_config',
+    id: 'portfolio_meta',
+    data: {
+      lastUpdated: store.lastUpdated || new Date().toISOString(),
+      ...(typeof store.analyticsResetAt === 'number' ? { analyticsResetAt: store.analyticsResetAt } : {}),
+    },
+  });
+
+  await commitFirestoreBatchOps(ops);
+}
+
+export async function seedPortfolioStoreToFirestore(force = false): Promise<PortfolioStore> {
+  const store = loadStore();
+  if (force) {
+    const defaults = initializeDefaultStore();
+    store.projects = defaults.projects;
+    store.certificates = defaults.certificates;
+    store.qualifications = defaults.qualifications;
+    store.skillCategories = defaults.skillCategories;
+    store.socialLinks = defaults.socialLinks;
+  }
+  store.lastUpdated = new Date().toISOString();
+  await syncStoreToFirestoreInternal(store, force);
+  writeLocalStoreFile(store);
+  return store;
+}
+
+export function loadStore(): PortfolioStore {
+  if (_activeStore) {
+    return _activeStore;
+  }
+  const local = loadLocalStoreFile();
+  _activeStore = local;
+  return local;
+}
+
+export function saveStore(store: PortfolioStore): void {
+  store.lastUpdated = new Date().toISOString();
+  _activeStore = store;
+  writeLocalStoreFile(store);
+}
+
+async function touchFirestoreMeta(store: PortfolioStore): Promise<void> {
+  if (!isFirestoreAdminReady()) return;
+  await upsertFirestoreDoc('system_config', 'portfolio_meta', {
+    lastUpdated: store.lastUpdated,
+    ...(typeof store.analyticsResetAt === 'number' ? { analyticsResetAt: store.analyticsResetAt } : {}),
+  });
+}
+
+export async function persistCollectionItem(
+  collectionName:
+    | 'projects'
+    | 'certificates'
+    | 'qualifications'
+    | 'skills'
+    | 'socialLinks'
+    | 'media_assets'
+    | 'messages',
+  docId: string,
+  data: Record<string, any>
+): Promise<void> {
+  const store = loadStore();
+  const nextUpdated = new Date().toISOString();
+  if (isFirestoreAdminReady()) {
+    await commitFirestoreBatchOps([
+      { type: 'set', collection: collectionName, id: docId, data },
+      {
+        type: 'set',
+        collection: 'system_config',
+        id: 'portfolio_meta',
+        data: {
+          lastUpdated: nextUpdated,
+          ...(typeof store.analyticsResetAt === 'number' ? { analyticsResetAt: store.analyticsResetAt } : {}),
+        },
+      },
+    ]);
+  }
+  store.lastUpdated = nextUpdated;
+  _activeStore = store;
+  writeLocalStoreFile(store);
+}
+
+export async function removeCollectionItem(
+  collectionName:
+    | 'projects'
+    | 'certificates'
+    | 'qualifications'
+    | 'skills'
+    | 'socialLinks'
+    | 'media_assets'
+    | 'messages',
+  docId: string
+): Promise<void> {
+  const store = loadStore();
+  const nextUpdated = new Date().toISOString();
+  if (isFirestoreAdminReady()) {
+    await commitFirestoreBatchOps([
+      { type: 'delete', collection: collectionName, id: docId },
+      {
+        type: 'set',
+        collection: 'system_config',
+        id: 'portfolio_meta',
+        data: {
+          lastUpdated: nextUpdated,
+          ...(typeof store.analyticsResetAt === 'number' ? { analyticsResetAt: store.analyticsResetAt } : {}),
+        },
+      },
+    ]);
+  }
+  store.lastUpdated = nextUpdated;
+  _activeStore = store;
+  writeLocalStoreFile(store);
+}
+
+export async function persistProfileInStore(profile: ProfileData): Promise<void> {
+  const store = loadStore();
+  const nextUpdated = new Date().toISOString();
+  const cleanProfile = { ...profile, id: 'main' };
+  if (isFirestoreAdminReady()) {
+    await commitFirestoreBatchOps([
+      { type: 'set', collection: 'profile', id: 'main', data: cleanProfile },
+      {
+        type: 'set',
+        collection: 'system_config',
+        id: 'portfolio_meta',
+        data: {
+          lastUpdated: nextUpdated,
+          ...(typeof store.analyticsResetAt === 'number' ? { analyticsResetAt: store.analyticsResetAt } : {}),
+        },
+      },
+    ]);
+  }
+  store.profile = cleanProfile;
+  store.lastUpdated = nextUpdated;
+  _activeStore = store;
+  writeLocalStoreFile(store);
+}
+
+export async function persistResumeInStore(resume: ResumeData): Promise<void> {
+  const store = loadStore();
+  const nextUpdated = new Date().toISOString();
+  const cleanResume = { ...resume, id: 'main' };
+  if (isFirestoreAdminReady()) {
+    await commitFirestoreBatchOps([
+      { type: 'set', collection: 'resume', id: 'main', data: cleanResume },
+      {
+        type: 'set',
+        collection: 'system_config',
+        id: 'portfolio_meta',
+        data: {
+          lastUpdated: nextUpdated,
+          ...(typeof store.analyticsResetAt === 'number' ? { analyticsResetAt: store.analyticsResetAt } : {}),
+        },
+      },
+    ]);
+  }
+  store.resume = cleanResume;
+  store.lastUpdated = nextUpdated;
+  _activeStore = store;
+  writeLocalStoreFile(store);
+}
+
+export async function replaceSkillCategoriesInStore(
+  categories: SkillCategoryItem[]
+): Promise<void> {
+  const store = loadStore();
+  const nextUpdated = new Date().toISOString();
+  if (isFirestoreAdminReady()) {
+    const existing = await readFirestoreCollection<SkillCategoryItem>('skills');
+    const keepIds = new Set(categories.map((c) => c.id));
+    const ops: Array<
+      | { type: 'set'; collection: string; id: string; data: Record<string, any> }
+      | { type: 'delete'; collection: string; id: string }
+    > = [];
+    for (const oldCat of existing) {
+      if (!keepIds.has(oldCat.id)) {
+        ops.push({ type: 'delete', collection: 'skills', id: oldCat.id });
+      }
+    }
+    for (const cat of categories) {
+      if (cat.id) {
+        ops.push({ type: 'set', collection: 'skills', id: cat.id, data: cat });
+      }
+    }
+    ops.push({
+      type: 'set',
+      collection: 'system_config',
+      id: 'portfolio_meta',
+      data: {
+        lastUpdated: nextUpdated,
+        ...(typeof store.analyticsResetAt === 'number' ? { analyticsResetAt: store.analyticsResetAt } : {}),
+      },
+    });
+    await commitFirestoreBatchOps(ops);
+  }
+  store.skillCategories = categories;
+  store.lastUpdated = nextUpdated;
+  _activeStore = store;
+  writeLocalStoreFile(store);
+}
+
+export async function appendAnalyticsEventsToStore(newEvents: AnalyticsEvent[]): Promise<void> {
+  const store = loadStore();
+  if (!store.analyticsEvents) store.analyticsEvents = [];
+
+  if (isFirestoreAdminReady() && newEvents.length > 0) {
+    await commitFirestoreBatchOps(
+      newEvents.map((evt) => ({
+        type: 'set' as const,
+        collection: 'analytics_events',
+        id: evt.id,
+        data: evt,
+      }))
+    );
+  }
+
+  store.analyticsEvents.push(...newEvents);
+  if (store.analyticsEvents.length > 5000) {
+    store.analyticsEvents = store.analyticsEvents.slice(-5000);
+  }
+  store.lastUpdated = new Date().toISOString();
+  _activeStore = store;
+  writeLocalStoreFile(store);
+}
+
+export async function deleteAnalyticsEventsByIds(ids: string[]): Promise<void> {
+  const store = loadStore();
+  if (isFirestoreAdminReady() && ids.length > 0) {
+    await commitFirestoreBatchOps(
+      ids.map((id) => ({
+        type: 'delete' as const,
+        collection: 'analytics_events',
+        id,
+      }))
+    );
+  }
+  const idSet = new Set(ids);
+  store.analyticsEvents = (store.analyticsEvents || []).filter((e) => !idSet.has(e.id));
+  store.lastUpdated = new Date().toISOString();
+  _activeStore = store;
+  writeLocalStoreFile(store);
+}
+
+export async function resetAnalyticsEventsInStore(resetAt: number): Promise<number> {
+  const store = loadStore();
+  const prevEvents = store.analyticsEvents || [];
+  const clearedCount = prevEvents.length;
+
+  if (isFirestoreAdminReady()) {
+    const existingDocs = await readFirestoreCollection<{ id: string }>('analytics_events');
+    const ops: Array<
+      | { type: 'set'; collection: string; id: string; data: Record<string, any> }
+      | { type: 'delete'; collection: string; id: string }
+    > = existingDocs.map((d) => ({
+      type: 'delete',
+      collection: 'analytics_events',
+      id: d.id,
+    }));
+    ops.push({
+      type: 'set',
+      collection: 'system_config',
+      id: 'portfolio_meta',
+      data: {
+        lastUpdated: new Date().toISOString(),
+        analyticsResetAt: resetAt,
+      },
+    });
+    await commitFirestoreBatchOps(ops);
+  }
+
+  store.analyticsEvents = [];
+  store.analyticsResetAt = resetAt;
+  store.lastUpdated = new Date().toISOString();
+  _activeStore = store;
+  writeLocalStoreFile(store);
+  await touchFirestoreMeta(store).catch(() => {});
+  return clearedCount;
+}
+
+export async function deleteMediaByPublicIdInStore(cleanPublicId: string): Promise<void> {
+  const store = loadStore();
+  const list = store.mediaAssets || [];
+  const matchingIds = list
+    .filter((m) => m.publicId === cleanPublicId || m.storagePath === cleanPublicId)
+    .map((m) => m.id);
+
+  if (matchingIds.length === 0) return;
+
+  if (isFirestoreAdminReady()) {
+    await commitFirestoreBatchOps(
+      matchingIds.map((id) => ({
+        type: 'delete' as const,
+        collection: 'media_assets',
+        id,
+      }))
+    );
+  }
+
+  store.mediaAssets = list.filter(
+    (m) => m.publicId !== cleanPublicId && m.storagePath !== cleanPublicId
+  );
+  store.lastUpdated = new Date().toISOString();
+  _activeStore = store;
+  writeLocalStoreFile(store);
+}
+

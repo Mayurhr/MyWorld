@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { Home } from './pages/Home';
 import { AllCertificates } from './pages/AllCertificates';
@@ -18,8 +18,13 @@ import { AdminConnect } from './pages/admin/AdminConnect';
 import { AdminAnalytics } from './pages/admin/AdminAnalytics';
 import { AdminMessages } from './pages/admin/AdminMessages';
 import { AdminAccountSettings } from './pages/admin/AdminAccountSettings';
+import { testFirestoreConnection } from './services/firebase';
 
 export const App: React.FC = () => {
+  useEffect(() => {
+    void testFirestoreConnection();
+  }, []);
+
   return (
     <AdminAuthProvider>
       <BrowserRouter>

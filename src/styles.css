@@ -3207,6 +3207,11 @@ PROJECT VIDEO MODAL
      line-height: 1.2;
  }
 
+ .project-card.featured-project-card {
+     border: 1px solid rgba(255, 219, 112, 0.32);
+     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.32), 0 0 0 1px rgba(255, 219, 112, 0.08);
+ }
+
  .project-card-actions {
      display: none;
  }

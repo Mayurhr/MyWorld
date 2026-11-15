@@ -1,13 +1,18 @@
 import React, { useState, useEffect } from 'react';
 import { useAdminAuth } from '../../context/AdminAuthContext';
 
-const USERNAME_PATTERN = /^[a-zA-Z0-9._-]{3,32}$/;
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const USERNAME_PATTERN = /^[a-zA-Z0-9._-]{3,64}$/;
+
+function isValidAdminIdentifier(value: string): boolean {
+  return EMAIL_PATTERN.test(value) || USERNAME_PATTERN.test(value);
+}
 
 export const AdminAccountSettings: React.FC = () => {
   const { user, updateSession } = useAdminAuth();
 
   // Current account metadata from server
-  const [serverUsername, setServerUsername] = useState<string>(user?.username || 'mayurhr');
+  const [serverUsername, setServerUsername] = useState<string>(user?.username || '');
   const [lastUpdated, setLastUpdated] = useState<string | null>(null);
 
   // Username form state
@@ -47,6 +52,7 @@ export const AdminAccountSettings: React.FC = () => {
         const res = await fetch('/api/admin/account', {
           headers: getAuthHeaders(),
           credentials: 'include',
+          cache: 'no-store',
         });
         if (res.ok) {
           const data = await res.json();
@@ -74,16 +80,16 @@ export const AdminAccountSettings: React.FC = () => {
     if (!trimmed) {
       setUsernameFeedback({
         type: 'error',
-        message: 'Username cannot be empty. Please enter a valid username.',
+        message: 'Email or username cannot be empty. Please enter a valid identifier.',
       });
       return;
     }
 
-    if (!USERNAME_PATTERN.test(trimmed)) {
+    if (!isValidAdminIdentifier(trimmed)) {
       setUsernameFeedback({
         type: 'error',
         message:
-          'Username must be 3 to 32 characters and may only contain letters, numbers, dots (.), underscores (_), or hyphens (-).',
+          'Enter a valid email address or a 3–64 character username using letters, numbers, dots (.), underscores (_), or hyphens (-).',
       });
       return;
     }
@@ -92,7 +98,7 @@ export const AdminAccountSettings: React.FC = () => {
     if (trimmed.toLowerCase() === activeName.toLowerCase()) {
       setUsernameFeedback({
         type: 'error',
-        message: 'New username conflicts with your current username. Please choose a different username.',
+        message: 'New email/username matches your current sign-in identifier. Please enter a different one.',
       });
       return;
     }
@@ -280,7 +286,7 @@ export const AdminAccountSettings: React.FC = () => {
           </div>
           <div>
             <div style={{ fontSize: '0.75rem', color: '#71717a', textTransform: 'uppercase', fontWeight: 600 }}>
-              Current Administrator Username
+              Current Administrator Email / Username
             </div>
             <div
               data-testid="current-admin-username"
@@ -362,10 +368,10 @@ export const AdminAccountSettings: React.FC = () => {
                   id="change-username-heading"
                   style={{ margin: 0, fontSize: '1.1rem', fontWeight: 700, color: '#ffffff' }}
                 >
-                  Change Username
+                  Change Email / Username
                 </h2>
                 <p style={{ margin: '2px 0 0 0', fontSize: '0.8rem', color: '#71717a' }}>
-                  Update your sign-in identifier
+                  Update your sign-in email or username
                 </p>
               </div>
             </div>
@@ -411,7 +417,7 @@ export const AdminAccountSettings: React.FC = () => {
                     marginBottom: '6px',
                   }}
                 >
-                  Current Username
+                  Current Email / Username
                 </label>
                 <input
                   type="text"
@@ -443,14 +449,14 @@ export const AdminAccountSettings: React.FC = () => {
                     marginBottom: '6px',
                   }}
                 >
-                  New Username
+                  New Email or Username
                 </label>
                 <input
                   id="new-username-input"
                   type="text"
                   value={newUsername}
                   onChange={(e) => setNewUsername(e.target.value)}
-                  placeholder="Enter new username (e.g. mayur.admin)"
+                  placeholder="Enter new admin email or username"
                   autoComplete="username"
                   disabled={isUpdatingUsername}
                   style={{
@@ -472,7 +478,7 @@ export const AdminAccountSettings: React.FC = () => {
                     color: '#71717a',
                   }}
                 >
-                  Must be 3–32 characters using letters, numbers, dots (.), underscores (_), or hyphens (-).
+                  Enter a valid email address or 3–64 characters using letters, numbers, dots (.), underscores (_), or hyphens (-).
                 </span>
               </div>
 
@@ -497,7 +503,7 @@ export const AdminAccountSettings: React.FC = () => {
                 }}
               >
                 <i className={isUpdatingUsername ? 'fas fa-spinner fa-spin' : 'fas fa-save'}></i>
-                <span>{isUpdatingUsername ? 'Updating Username...' : 'Save New Username'}</span>
+                <span>{isUpdatingUsername ? 'Updating Identifier...' : 'Save New Email / Username'}</span>
               </button>
             </form>
           </div>

@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { getProjects, ProjectItem } from '../services/portfolioService';
+import { getProjects, ProjectItem, PORTFOLIO_UPDATED_EVENT } from '../services/portfolioService';
 import { projects as bundledProjects } from '../data/projects';
 
 interface UseProjectsResult {
@@ -26,8 +26,8 @@ export function useProjects(): UseProjectsResult {
     try {
       setLoading(true);
       setError(null);
-      const data = await getProjects(false); // Only published items for public view
-      if (data && data.length > 0) {
+      const data = await getProjects(false);
+      if (Array.isArray(data)) {
         setProjects(data);
       }
     } catch (err) {
@@ -40,6 +40,14 @@ export function useProjects(): UseProjectsResult {
 
   useEffect(() => {
     loadData();
+    const handler = (e: Event) => {
+      const scope = (e as CustomEvent<{ scope?: string }>).detail?.scope;
+      if (!scope || scope === 'all' || scope === 'projects') {
+        loadData();
+      }
+    };
+    window.addEventListener(PORTFOLIO_UPDATED_EVENT, handler);
+    return () => window.removeEventListener(PORTFOLIO_UPDATED_EVENT, handler);
   }, [loadData]);
 
   return { projects, loading, error, refresh: loadData };

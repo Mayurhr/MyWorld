@@ -12,6 +12,7 @@
         "github": { "type": "string", "maxLength": 500 },
         "live": { "type": "string", "maxLength": 500 },
         "videoSrc": { "type": "string", "maxLength": 500 },
+        "links": { "type": "array" },
         "thumbnailUrl": { "type": "string", "maxLength": 1000 },
         "publicId": { "type": "string", "maxLength": 500 },
         "cloudinaryResourceType": { "type": "string", "enum": ["image", "raw", "video"] },
@@ -36,6 +37,8 @@
         "featured": { "type": "boolean" },
         "viewAchievement": { "type": "boolean" },
         "driveLink": { "type": "string", "maxLength": 1500 },
+        "thumbnailUrl": { "type": "string", "maxLength": 1500 },
+        "links": { "type": "array" },
         "cloudinaryUrl": { "type": "string", "maxLength": 2000 },
         "publicId": { "type": "string", "maxLength": 500 },
         "cloudinaryResourceType": { "type": "string", "enum": ["image", "raw", "video"] },
@@ -48,6 +51,7 @@
         "status": { "type": "string", "enum": ["draft", "published"] },
         "order": { "type": "number" },
         "achievement": { "type": "object" },
+        "publication": { "type": "object" },
         "createdAt": { "type": "string", "maxLength": 100 },
         "updatedAt": { "type": "string", "maxLength": 100 }
       },
@@ -208,7 +212,10 @@
         "timestamp": { "type": "string", "maxLength": 100 },
         "isRead": { "type": "boolean" },
         "status": { "type": "string", "enum": ["unread", "read"] },
-        "readAt": { "type": "string", "maxLength": 100 }
+        "readAt": { "type": "string", "maxLength": 100 },
+        "notifiedAt": { "type": "string", "maxLength": 100 },
+        "emailDeliveryStatus": { "type": "string", "enum": ["sent", "not_configured", "failed"] },
+        "emailError": { "type": "string", "maxLength": 400 }
       },
       "required": ["id", "name", "email", "message", "timestamp", "isRead", "status"]
     },
@@ -222,6 +229,44 @@
         "tokenValidAfter": { "type": "number" },
         "lastUpdated": { "type": "string", "maxLength": 100 },
         "analyticsResetAt": { "type": "number" }
+      }
+    },
+    "Experience": {
+      "title": "Experience",
+      "description": "Work experience, internship, or research role",
+      "type": "object",
+      "properties": {
+        "role": { "type": "string", "maxLength": 200 },
+        "organization": { "type": "string", "maxLength": 200 },
+        "location": { "type": "string", "maxLength": 150 },
+        "type": { "type": "string", "maxLength": 100 },
+        "startDate": { "type": "string", "maxLength": 60 },
+        "endDate": { "type": "string", "maxLength": 60 },
+        "current": { "type": "boolean" },
+        "description": { "type": "string", "maxLength": 2000 },
+        "highlights": { "type": "array" },
+        "order": { "type": "number" },
+        "status": { "type": "string", "enum": ["draft", "published"] },
+        "createdAt": { "type": "string", "maxLength": 100 },
+        "updatedAt": { "type": "string", "maxLength": 100 }
+      },
+      "required": ["role", "organization", "status"]
+    },
+    "SiteSettings": {
+      "title": "SiteSettings",
+      "description": "Portfolio section visibility and title preferences",
+      "type": "object",
+      "properties": {
+        "siteTitle": { "type": "string", "maxLength": 150 },
+        "showAbout": { "type": "boolean" },
+        "showEducation": { "type": "boolean" },
+        "showSkills": { "type": "boolean" },
+        "showExperience": { "type": "boolean" },
+        "showCertificates": { "type": "boolean" },
+        "showProjects": { "type": "boolean" },
+        "showContact": { "type": "boolean" },
+        "showAiAssistant": { "type": "boolean" },
+        "updatedAt": { "type": "string", "maxLength": 100 }
       }
     }
   },
@@ -269,6 +314,14 @@
     "/messages/{messageId}": {
       "schema": { "$ref": "#/entities/Message" },
       "description": "Visitor contact form messages"
+    },
+    "/experiences/{experienceId}": {
+      "schema": { "$ref": "#/entities/Experience" },
+      "description": "Work experience, internships, and research roles"
+    },
+    "/site_settings/{settingsId}": {
+      "schema": { "$ref": "#/entities/SiteSettings" },
+      "description": "Portfolio visibility and display settings"
     },
     "/system_config/{configId}": {
       "schema": { "$ref": "#/entities/SystemConfig" },

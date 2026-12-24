@@ -1,122 +1,72 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useLayoutEffect } from 'react';
 import { useSkills } from '../hooks/useSkills';
-
-const AUTO_ROTATE_INTERVAL_MS = 5200;
-const MANUAL_IDLE_RESUME_MS = 6500;
-const TRANSITION_DURATION_MS = 220;
 
 export const SkillsSection: React.FC = () => {
   const { skillCategories } = useSkills();
-  const [activeCategoryIndex, setActiveCategoryIndex] = useState<number>(0);
-  const [isHoverOrFocusPaused, setIsHoverOrFocusPaused] = useState<boolean>(false);
-  const [isIdlePaused, setIsIdlePaused] = useState<boolean>(false);
-  const [isTransitioning, setIsTransitioning] = useState<boolean>(false);
-  const [transitionDir, setTransitionDir] = useState<'next' | 'prev'>('next');
+  const [activeId, setActiveId] = useState<string>('');
+  const [animCycle, setAnimCycle] = useState<number>(0);
+  const [spawnOffsetY, setSpawnOffsetY] = useState<number>(0);
+  const [connectorTop, setConnectorTop] = useState<number>(22);
 
-  const autoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const transitionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const idleResumeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const total = skillCategories.length;
+  const stageRef = useRef<HTMLDivElement>(null);
+  const rightPanelRef = useRef<HTMLDivElement>(null);
+  const buttonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
 
   useEffect(() => {
-    if (total > 0 && activeCategoryIndex >= total) {
-      setActiveCategoryIndex(0);
+    if (!skillCategories || skillCategories.length === 0) return;
+    const stillExists = skillCategories.some((c) => c.id === activeId);
+    if (!stillExists) {
+      setActiveId(skillCategories[0].id);
+      setAnimCycle((n) => n + 1);
     }
-  }, [total, activeCategoryIndex]);
+  }, [skillCategories, activeId]);
 
-  useEffect(() => {
-    return () => {
-      if (autoTimerRef.current) clearTimeout(autoTimerRef.current);
-      if (transitionTimerRef.current) clearTimeout(transitionTimerRef.current);
-      if (idleResumeTimerRef.current) clearTimeout(idleResumeTimerRef.current);
-    };
-  }, []);
-
-  const switchToCategory = useCallback(
-    (targetIndex: number, dir: 'next' | 'prev') => {
-      if (total <= 1 || targetIndex === activeCategoryIndex) return;
-
-      if (transitionTimerRef.current) {
-        clearTimeout(transitionTimerRef.current);
-      }
-
-      const prefersReducedMotion =
-        typeof window !== 'undefined' &&
-        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-      if (prefersReducedMotion) {
-        setActiveCategoryIndex(targetIndex);
-        setIsTransitioning(false);
-        return;
-      }
-
-      setTransitionDir(dir);
-      setIsTransitioning(true);
-
-      transitionTimerRef.current = setTimeout(() => {
-        setActiveCategoryIndex(targetIndex);
-        setIsTransitioning(false);
-      }, TRANSITION_DURATION_MS);
-    },
-    [total, activeCategoryIndex]
+  const activeIndex = Math.max(
+    0,
+    skillCategories.findIndex((c) => c.id === activeId)
   );
+  const activeCategory = skillCategories[activeIndex] || skillCategories[0];
 
-  const pauseForManualInteraction = useCallback(() => {
-    setIsIdlePaused(true);
-    if (idleResumeTimerRef.current) {
-      clearTimeout(idleResumeTimerRef.current);
+  const measureOrigin = () => {
+    if (!activeCategory) return;
+    const btn = buttonRefs.current[activeCategory.id];
+    const panel = rightPanelRef.current;
+    if (!btn || !panel) return;
+
+    const btnRect = btn.getBoundingClientRect();
+    const panelRect = panel.getBoundingClientRect();
+    const btnCenterY = btnRect.top + btnRect.height / 2;
+    const relativeCenterY = btnCenterY - panelRect.top;
+
+    // On side-by-side layout, launch skills from the vertical center of the active button
+    const isDesktopTwoCol = window.innerWidth >= 768;
+    setConnectorTop(Math.max(12, Math.min(panelRect.height - 12, relativeCenterY)));
+    if (isDesktopTwoCol) {
+      const gridMidY = Math.min(panelRect.height * 0.45, 160);
+      setSpawnOffsetY(Math.round(relativeCenterY - gridMidY));
+    } else {
+      setSpawnOffsetY(0);
     }
-    idleResumeTimerRef.current = setTimeout(() => {
-      setIsIdlePaused(false);
-    }, MANUAL_IDLE_RESUME_MS);
-  }, []);
-
-  const handlePrevCategory = () => {
-    if (total <= 1) return;
-    pauseForManualInteraction();
-    const prevIdx = (activeCategoryIndex - 1 + total) % total;
-    switchToCategory(prevIdx, 'prev');
   };
 
-  const handleNextCategory = () => {
-    if (total <= 1) return;
-    pauseForManualInteraction();
-    const nextIdx = (activeCategoryIndex + 1) % total;
-    switchToCategory(nextIdx, 'next');
-  };
+  useLayoutEffect(() => {
+    measureOrigin();
+  }, [activeCategory?.id, animCycle, skillCategories.length]);
 
-  const isPaused = isHoverOrFocusPaused || isIdlePaused;
-
-  // Automatic smooth category rotation across all categories
   useEffect(() => {
-    if (total <= 1 || isPaused) return;
+    const onResize = () => measureOrigin();
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, [activeCategory?.id]);
 
-    const prefersReducedMotion =
-      typeof window !== 'undefined' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (prefersReducedMotion) return;
+  if (!skillCategories || skillCategories.length === 0) return null;
 
-    autoTimerRef.current = setTimeout(() => {
-      switchToCategory((activeCategoryIndex + 1) % total, 'next');
-    }, AUTO_ROTATE_INTERVAL_MS);
+  const handleSelectCategory = (id: string) => {
+    setActiveId(id);
+    setAnimCycle((n) => n + 1);
+  };
 
-    return () => {
-      if (autoTimerRef.current) {
-        clearTimeout(autoTimerRef.current);
-      }
-    };
-  }, [total, activeCategoryIndex, isPaused, switchToCategory]);
-
-  const activeCategory =
-    total > 0 && activeCategoryIndex < total
-      ? skillCategories[activeCategoryIndex]
-      : skillCategories[0] || null;
-
-  if (!activeCategory) return null;
-
-  const prevCatName = skillCategories[(activeCategoryIndex - 1 + total) % total]?.name || 'Previous';
-  const nextCatName = skillCategories[(activeCategoryIndex + 1) % total]?.name || 'Next';
+  const formatSerial = (index: number) => String(index + 1).padStart(2, '0');
 
   return (
     <section id="skills">
@@ -126,101 +76,100 @@ export const SkillsSection: React.FC = () => {
             <h2 className="h2 article-title">Technical Skills</h2>
           </header>
 
-          <div
-            className={`skills-category-showcase-panel dir-${transitionDir}`}
-            onMouseEnter={() => setIsHoverOrFocusPaused(true)}
-            onMouseLeave={() => setIsHoverOrFocusPaused(false)}
-            onFocus={() => setIsHoverOrFocusPaused(true)}
-            onBlur={(e) => {
-              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
-                setIsHoverOrFocusPaused(false);
-              }
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'ArrowLeft') {
-                e.preventDefault();
-                handlePrevCategory();
-              } else if (e.key === 'ArrowRight') {
-                e.preventDefault();
-                handleNextCategory();
-              }
-            }}
-            tabIndex={0}
-            role="region"
-            aria-label={`Technical Skills: ${activeCategory.name}`}
-          >
-            {/* Subtle ambient lighting accent */}
-            <div className="skills-ambient-glow" aria-hidden="true"></div>
-
-            {/* Category Showcase Top Bar: Active Category Heading + Prev/Next Controls */}
-            <div className="skills-showcase-top-row">
-              <div
-                className={`skills-category-heading-block ${
-                  isTransitioning ? 'heading-exiting' : 'heading-active'
-                }`}
-              >
-                <div className="skills-category-icon-box" aria-hidden="true">
-                  <i className={activeCategory.icon || 'fas fa-code'}></i>
-                </div>
-
-                <div className="skills-category-title-wrap">
-                  <h3 className="skills-category-title">{activeCategory.name}</h3>
-                </div>
-              </div>
-
-              {total > 1 && (
-                <div className="skills-nav-controls" aria-label="Skill category navigation">
+          <div ref={stageRef} className="skills-two-panel skills-emerge-stage">
+            {/* LEFT HALF: Compact 1-column vertical list of numbered category buttons */}
+            <div
+              className="skills-categories-panel"
+              role="tablist"
+              aria-label="Skill categories"
+              aria-orientation="vertical"
+            >
+              {skillCategories.map((category, idx) => {
+                const isSelected = category.id === activeCategory.id;
+                return (
                   <button
+                    key={category.id}
+                    ref={(el) => {
+                      buttonRefs.current[category.id] = el;
+                    }}
                     type="button"
-                    className="skills-nav-btn skills-nav-prev"
-                    onClick={handlePrevCategory}
-                    aria-label={`Previous skill category: ${prevCatName}`}
-                    title={`Previous: ${prevCatName}`}
+                    role="tab"
+                    id={`skill-tab-${category.id}`}
+                    aria-selected={isSelected}
+                    aria-controls={`skill-panel-${category.id}`}
+                    className={`skills-category-nav-btn ${isSelected ? 'is-active' : ''}`}
+                    onClick={() => handleSelectCategory(category.id)}
                   >
-                    <span className="skills-nav-arrow" aria-hidden="true">
-                      &#8249;
+                    <span className="skills-cat-serial">{formatSerial(idx)}</span>
+                    <span className="skills-cat-icon" aria-hidden="true">
+                      <i className={category.icon || 'fas fa-code'}></i>
                     </span>
+                    <span className="skills-cat-name">{category.name}</span>
+                    <i
+                      className="fas fa-chevron-right skills-cat-arrow"
+                      aria-hidden="true"
+                    ></i>
                   </button>
-
-                  <button
-                    type="button"
-                    className="skills-nav-btn skills-nav-next"
-                    onClick={handleNextCategory}
-                    aria-label={`Next skill category: ${nextCatName}`}
-                    title={`Next: ${nextCatName}`}
-                  >
-                    <span className="skills-nav-arrow" aria-hidden="true">
-                      &#8250;
-                    </span>
-                  </button>
-                </div>
-              )}
+                );
+              })}
             </div>
 
-            {/* Stationary Skills Collection Grid: All skills in active category stay stationary once revealed */}
+            {/* RIGHT HALF: Clipped animation stage where subskills emerge horizontally from behind the active button */}
             <div
-              key={activeCategory.id}
-              className={`skills-category-badges-container ${
-                isTransitioning ? 'skills-exiting' : 'skills-active'
-              }`}
+              ref={rightPanelRef}
+              id={`skill-panel-${activeCategory.id}`}
+              role="tabpanel"
+              aria-labelledby={`skill-tab-${activeCategory.id}`}
+              className="skills-details-panel skills-emerge-panel"
+              style={
+                {
+                  '--connector-top': `${connectorTop}px`,
+                  '--spawn-offset-y': `${spawnOffsetY}px`,
+                } as React.CSSProperties
+              }
             >
-              {activeCategory.skills.map((skill, idx) => (
-                <div
-                  key={skill.id}
-                  className="skill-badge-item"
-                  style={{ animationDelay: `${idx * 35}ms` }}
-                  title={skill.name}
-                >
-                  <div className="skill-badge-icon" aria-hidden="true">
-                    {skill.icon ? (
-                      <i className={skill.icon}></i>
-                    ) : (
-                      <i className="fas fa-check-circle"></i>
-                    )}
-                  </div>
-                  <span className="skill-badge-name">{skill.name}</span>
+              {/* Subtle horizontal launch line aligned with active category button */}
+              <div
+                key={`beam-${activeCategory.id}-${animCycle}`}
+                className="skills-launch-beam"
+                aria-hidden="true"
+              />
+
+              <div
+                key={`${activeCategory.id}-${animCycle}`}
+                className="skills-details-inner"
+              >
+                <div className="skills-details-header">
+                  <span className="skills-details-serial">
+                    {formatSerial(activeIndex)}
+                  </span>
+                  <h3 className="skills-details-title">{activeCategory.name}</h3>
                 </div>
-              ))}
+
+                <div className="skills-details-list" role="list">
+                  {(activeCategory.skills || []).map((skill, sIdx) => (
+                    <div
+                      key={`${activeCategory.id}-${skill.id}-${animCycle}`}
+                      role="listitem"
+                      className="skills-detail-item skills-emerge-item"
+                      style={
+                        {
+                          '--skill-index': Math.min(sIdx, 14),
+                        } as React.CSSProperties
+                      }
+                    >
+                      <span className="skills-detail-item-icon" aria-hidden="true">
+                        {skill.icon ? (
+                          <i className={skill.icon}></i>
+                        ) : (
+                          <i className="fas fa-check-circle"></i>
+                        )}
+                      </span>
+                      <span className="skills-detail-item-name">{skill.name}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
             </div>
           </div>
         </article>

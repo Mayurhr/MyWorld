@@ -1,6 +1,7 @@
 export function getCertificateBadgeLabel(category?: string): string {
   if (!category) return '🌟 Featured';
   const cat = category.toLowerCase();
+  if (cat.includes('research') || cat.includes('publication')) return '📄 Publication';
   if (cat.includes('activity')) return '💼 Activity';
   if (cat.includes('entrepreneurship') || cat.includes('boot camp')) return '💡 Entrepreneurship';
   if (cat.includes('hackathon')) return '🏆 Hackathon';
@@ -10,6 +11,21 @@ export function getCertificateBadgeLabel(category?: string): string {
   if (cat.includes('cyber')) return '🛡️ Cyber Security';
   if (cat.includes('ai') || cat.includes('generative')) return '🤖 Generative AI';
   return `🌟 ${category}`;
+}
+
+export function isSafeHttpOrLocalUrl(url?: string): boolean {
+  if (!url || typeof url !== 'string') return false;
+  const trimmed = url.trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith('/')) {
+    return !trimmed.startsWith('//');
+  }
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
 }
 
 export function isCloudinaryUrl(url?: string): boolean {
@@ -240,11 +256,97 @@ export function getGoogleDriveImageFallbacks(driveUrl?: string, size: number = 2
   const fileId = getGoogleDriveFileId(driveUrl);
   if (!fileId) return [driveUrl];
 
+  const isPdf = isPdfCertificate(driveUrl);
+  if (isPdf) {
+    return [
+      `https://drive.google.com/thumbnail?id=${fileId}&sz=w${size}`,
+      `https://lh3.googleusercontent.com/d/${fileId}=w${size}`,
+    ];
+  }
+
   return [
-    `https://lh3.googleusercontent.com/d/${fileId}=w${size}`,
     `https://drive.google.com/thumbnail?id=${fileId}&sz=w${size}`,
+    `https://lh3.googleusercontent.com/d/${fileId}=w${size}`,
     `https://drive.google.com/uc?export=view&id=${fileId}`,
   ];
+}
+
+export function getGoogleDriveUrlValidation(url?: string): {
+  valid: boolean;
+  isGoogleDrive: boolean;
+  fileId: string;
+  thumbnailUrl: string;
+  previewUrl: string;
+  directViewUrl: string;
+  reason?: string;
+} {
+  const trimmed = (url || '').trim();
+  if (!trimmed) {
+    return {
+      valid: false,
+      isGoogleDrive: false,
+      fileId: '',
+      thumbnailUrl: '',
+      previewUrl: '',
+      directViewUrl: '',
+      reason: 'Please enter a certificate URL.',
+    };
+  }
+
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
+    return {
+      valid: true,
+      isGoogleDrive: false,
+      fileId: '',
+      thumbnailUrl: trimmed,
+      previewUrl: trimmed,
+      directViewUrl: trimmed,
+    };
+  }
+
+  const fileId = getGoogleDriveFileId(trimmed);
+  if (trimmed.includes('drive.google.com') || trimmed.includes('docs.google.com')) {
+    if (!fileId) {
+      return {
+        valid: false,
+        isGoogleDrive: true,
+        fileId: '',
+        thumbnailUrl: '',
+        previewUrl: '',
+        directViewUrl: '',
+        reason: 'Could not extract a Google Drive file ID. Use a sharing link like https://drive.google.com/file/d/FILE_ID/view',
+      };
+    }
+    return {
+      valid: true,
+      isGoogleDrive: true,
+      fileId,
+      thumbnailUrl: `https://drive.google.com/thumbnail?id=${fileId}&sz=w1200`,
+      previewUrl: `https://drive.google.com/file/d/${fileId}/preview`,
+      directViewUrl: `https://drive.google.com/file/d/${fileId}/view`,
+    };
+  }
+
+  if (isSafeHttpOrLocalUrl(trimmed)) {
+    return {
+      valid: true,
+      isGoogleDrive: false,
+      fileId: '',
+      thumbnailUrl: trimmed,
+      previewUrl: trimmed,
+      directViewUrl: trimmed,
+    };
+  }
+
+  return {
+    valid: false,
+    isGoogleDrive: false,
+    fileId: '',
+    thumbnailUrl: '',
+    previewUrl: '',
+    directViewUrl: '',
+    reason: 'Enter a valid http(s) URL or Google Drive sharing link.',
+  };
 }
 
 /**

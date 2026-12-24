@@ -2,9 +2,13 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Certificate } from '../types';
 import { useCertificates } from '../hooks/useCertificates';
-import { sortCertificatesByPriority, isHackathonCertificate } from '../services/certificateService';
+import {
+  sortCertificatesByPriority,
+  isHackathonCertificate,
+  isPublicationCertificate,
+} from '../services/certificateService';
 import { DriveImage } from '../components/DriveImage';
-import { getCertificateBadgeLabel, isPdfCertificate } from '../utils/drive';
+import { getCertificateBadgeLabel } from '../utils/drive';
 import { Sidebar } from '../components/Sidebar';
 import { FullscreenImageModal } from '../components/FullscreenImageModal';
 import { AchievementDetailModal } from '../components/AchievementDetailModal';
@@ -124,14 +128,27 @@ export const AllCertificates: React.FC = () => {
         const issuerMatch = cert.issuer.toLowerCase().includes(query);
         const categoryMatch = cert.category?.toLowerCase().includes(query);
         const descMatch = cert.achievement?.experience?.toLowerCase().includes(query);
-        if (!titleMatch && !issuerMatch && !categoryMatch && !descMatch) {
+        const pubJournalMatch = cert.publication?.journal?.toLowerCase().includes(query);
+        const pubTitleMatch = cert.publication?.manuscriptTitle?.toLowerCase().includes(query);
+        const pubDoiMatch = cert.publication?.doi?.toLowerCase().includes(query);
+        if (
+          !titleMatch &&
+          !issuerMatch &&
+          !categoryMatch &&
+          !descMatch &&
+          !pubJournalMatch &&
+          !pubTitleMatch &&
+          !pubDoiMatch
+        ) {
           return false;
         }
       }
 
       // 2. Category Filter
       if (selectedCategory !== 'all') {
-        if (selectedCategory === 'hackathons') {
+        if (selectedCategory === 'publications') {
+          if (!isPublicationCertificate(cert)) return false;
+        } else if (selectedCategory === 'hackathons') {
           if (!isHackathonCertificate(cert)) return false;
         } else if (selectedCategory === 'achievements') {
           if (!cert.viewAchievement) return false;
@@ -192,20 +209,7 @@ export const AllCertificates: React.FC = () => {
   };
 
   const handleSelectCertificate = (cert: Certificate) => {
-    if (cert.viewAchievement === true) {
-      setAchievementCert(cert);
-    } else if (isPdfCertificate(cert.driveLink)) {
-      setPdfCert(cert);
-    } else {
-      const index = prioritySortedCertificates.findIndex(
-        (c) => c.title === cert.title && c.driveLink === cert.driveLink
-      );
-      setFullscreenModal({
-        isOpen: true,
-        certificates: prioritySortedCertificates,
-        initialIndex: index >= 0 ? index : 0,
-      });
-    }
+    setAchievementCert(cert);
   };
 
   const hasActiveFilters = Boolean(
@@ -270,6 +274,7 @@ export const AllCertificates: React.FC = () => {
                   aria-label="Filter by category"
                 >
                   <option value="all">All Categories</option>
+                  <option value="publications">📄 Research Publications</option>
                   <option value="hackathons">🏆 Hackathons</option>
                   <option value="achievements">⭐ View Achievements</option>
                   {availableCategories.map((cat) => (
@@ -373,13 +378,15 @@ export const AllCertificates: React.FC = () => {
                     id="allCertificatesContainer"
                     className="certificate-grid all-certificates-grid"
                   >
-                    {paginatedCertificates.map((cert, index) => (
+                    {paginatedCertificates.map((cert, index) => {
+                      const isPub = isPublicationCertificate(cert);
+                      return (
                       <div
                         key={`${cert.title}-${cert.year}-${startIndex + index}`}
                         className="certificate-card highlighted-certificate"
                         tabIndex={0}
                         role="button"
-                        aria-label={`View ${cert.viewAchievement ? 'achievement' : 'certificate'} for ${cert.title}`}
+                        aria-label={`View details for ${cert.title}`}
                         onClick={() => handleSelectCertificate(cert)}
                         onKeyDown={(e) => {
                           if (e.key === 'Enter' || e.key === ' ') {
@@ -401,8 +408,16 @@ export const AllCertificates: React.FC = () => {
 
                         <DriveImage
                           driveUrl={cert.driveLink}
+                          thumbnailUrl={cert.thumbnailUrl}
                           alt={cert.title}
                           className="certificate-thumb"
+                          isPublication={isPub}
+                          fitMode={isPub ? 'contain' : 'cover'}
+                          subtitle={
+                            isPub && cert.publication?.volume
+                              ? `Vol. ${cert.publication.volume}, Issue ${cert.publication.issue || '—'} • ${cert.publication.year || cert.year}`
+                              : undefined
+                          }
                         />
 
                         <div className="certificate-title">{cert.title}</div>
@@ -412,13 +427,12 @@ export const AllCertificates: React.FC = () => {
                           <span className="cert-card-year">{cert.year}</span>
                         </div>
 
-                        {cert.viewAchievement && (
-                          <div className="view-achievement-hint">
-                            View Achievement <i className="fas fa-arrow-right"></i>
-                          </div>
-                        )}
+                        <div className="view-achievement-hint">
+                          View Details <i className="fas fa-arrow-right" aria-hidden="true"></i>
+                        </div>
                       </div>
-                    ))}
+                    );
+                    })}
                   </div>
 
                   {/* Numbered Pagination */}

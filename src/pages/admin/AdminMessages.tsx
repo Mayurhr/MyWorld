@@ -10,6 +10,9 @@ export interface VisitorMessage {
   isRead: boolean;
   status: 'unread' | 'read';
   readAt?: string;
+  notifiedAt?: string;
+  emailDeliveryStatus?: 'sent' | 'not_configured' | 'failed';
+  emailError?: string;
 }
 
 interface MessagesApiResponse {
@@ -723,6 +726,41 @@ export const AdminMessages: React.FC = () => {
                     >
                       {!selectedMessage.isRead ? 'Unread' : 'Read'}
                     </span>
+                    {selectedMessage.emailDeliveryStatus && (
+                      <span
+                        title={selectedMessage.emailError || undefined}
+                        style={{
+                          fontSize: '0.7rem',
+                          fontWeight: 600,
+                          padding: '3px 8px',
+                          borderRadius: '5px',
+                          backgroundColor:
+                            selectedMessage.emailDeliveryStatus === 'sent'
+                              ? 'rgba(16, 185, 129, 0.14)'
+                              : selectedMessage.emailDeliveryStatus === 'failed'
+                              ? 'rgba(239, 68, 68, 0.14)'
+                              : 'rgba(245, 158, 11, 0.14)',
+                          color:
+                            selectedMessage.emailDeliveryStatus === 'sent'
+                              ? '#34d399'
+                              : selectedMessage.emailDeliveryStatus === 'failed'
+                              ? '#f87171'
+                              : '#fbbf24',
+                          border:
+                            selectedMessage.emailDeliveryStatus === 'sent'
+                              ? '1px solid rgba(16, 185, 129, 0.3)'
+                              : selectedMessage.emailDeliveryStatus === 'failed'
+                              ? '1px solid rgba(239, 68, 68, 0.3)'
+                              : '1px solid rgba(245, 158, 11, 0.3)',
+                        }}
+                      >
+                        {selectedMessage.emailDeliveryStatus === 'sent'
+                          ? 'Email Sent'
+                          : selectedMessage.emailDeliveryStatus === 'failed'
+                          ? 'Email Failed'
+                          : 'Email Not Configured'}
+                      </span>
+                    )}
                     <span style={{ fontSize: '0.78rem', color: '#71717a' }}>
                       {new Date(selectedMessage.timestamp).toLocaleString([], {
                         dateStyle: 'full',

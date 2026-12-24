@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useProjects } from '../hooks/useProjects';
 import { analytics } from '../services/analytics';
 import { Project } from '../types';
+import { getLinkIconClass, isVideoLinkUrl, resolveProjectLinks } from '../utils/links';
 
 interface ProjectsSectionProps {
   onOpenVideo: (videoSrc: string, title: string) => void;
@@ -57,6 +58,8 @@ export const ProjectsSection: React.FC<ProjectsSectionProps> = ({ onOpenVideo })
                   ? project.cardTech
                   : project.tech;
               const projectSlug = slugifyProjectTitle(project.title);
+              const projectLinks = resolveProjectLinks(project);
+              const cardLinks = projectLinks.slice(0, 3);
 
               return (
                 <div
@@ -88,55 +91,45 @@ export const ProjectsSection: React.FC<ProjectsSectionProps> = ({ onOpenVideo })
                     )}
                     <div className="project-overlay">
                       <div className="project-links">
-                        {project.github && (
-                          <a
-                            href={project.github}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="project-link"
-                            aria-label={`${project.title} GitHub`}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              analytics.trackProjectInteraction(project.title, 'github');
-                            }}
-                          >
-                            <i className="fab fa-github"></i>
-                            <span className="project-link-tooltip">GitHub</span>
-                          </a>
-                        )}
-
-                        {project.demo && (
-                          <a
-                            href={project.demo}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="project-link live-demo-link"
-                            aria-label={`${project.title} Live Demo`}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              analytics.trackProjectInteraction(project.title, 'live');
-                            }}
-                          >
-                            <i className="fas fa-globe" aria-hidden="true"></i>
-                            <span className="project-link-tooltip">Live Demo</span>
-                          </a>
-                        )}
-
-                        {project.videoDemo && (
-                          <button
-                            type="button"
-                            className="project-link preview-btn"
-                            aria-label={`${project.title} Project Demo`}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              analytics.trackProjectInteraction(project.title, 'video');
-                              onOpenVideo(project.videoDemo!, project.title);
-                            }}
-                          >
-                            <i className="fas fa-play"></i>
-                            <span className="project-link-tooltip">Project Demo</span>
-                          </button>
-                        )}
+                        {cardLinks.map((link) => {
+                          const isVideo = isVideoLinkUrl(link.url);
+                          const isGithub = link.headline.toLowerCase().includes('github') || link.url.toLowerCase().includes('github.com');
+                          if (isVideo) {
+                            return (
+                              <button
+                                key={link.id}
+                                type="button"
+                                className="project-link preview-btn"
+                                aria-label={`${project.title} ${link.headline}`}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  analytics.trackProjectInteraction(project.title, 'video');
+                                  onOpenVideo(link.url, project.title);
+                                }}
+                              >
+                                <i className="fas fa-play" aria-hidden="true"></i>
+                                <span className="project-link-tooltip">{link.headline}</span>
+                              </button>
+                            );
+                          }
+                          return (
+                            <a
+                              key={link.id}
+                              href={link.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className={`project-link ${isGithub ? '' : 'live-demo-link'}`}
+                              aria-label={`${project.title} ${link.headline}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                analytics.trackProjectInteraction(project.title, isGithub ? 'github' : 'live');
+                              }}
+                            >
+                              <i className={getLinkIconClass(link)} aria-hidden="true"></i>
+                              <span className="project-link-tooltip">{link.headline}</span>
+                            </a>
+                          );
+                        })}
                       </div>
                     </div>
                   </div>
@@ -156,55 +149,49 @@ export const ProjectsSection: React.FC<ProjectsSectionProps> = ({ onOpenVideo })
                     </div>
 
                     {/* Direct accessible action buttons for touch & mobile */}
-                    <div className="project-card-actions">
-                      {project.demo && (
-                        <a
-                          href={project.demo}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="project-card-btn live-btn"
-                          aria-label={`${project.title} Live Demo`}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            analytics.trackProjectInteraction(project.title, 'live');
-                          }}
-                        >
-                          <i className="fas fa-globe" aria-hidden="true"></i>
-                          <span>Live</span>
-                        </a>
-                      )}
-                      {project.github && (
-                        <a
-                          href={project.github}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="project-card-btn github-btn"
-                          aria-label={`${project.title} GitHub`}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            analytics.trackProjectInteraction(project.title, 'github');
-                          }}
-                        >
-                          <i className="fab fa-github" aria-hidden="true"></i>
-                          <span>GitHub</span>
-                        </a>
-                      )}
-                      {project.videoDemo && (
-                        <button
-                          type="button"
-                          className="project-card-btn video-btn"
-                          aria-label={`${project.title} Demo Video`}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            analytics.trackProjectInteraction(project.title, 'video');
-                            onOpenVideo(project.videoDemo!, project.title);
-                          }}
-                        >
-                          <i className="fas fa-play" aria-hidden="true"></i>
-                          <span>Demo</span>
-                        </button>
-                      )}
-                    </div>
+                    {cardLinks.length > 0 && (
+                      <div className="project-card-actions">
+                        {cardLinks.map((link) => {
+                          const isVideo = isVideoLinkUrl(link.url);
+                          const isGithub = link.headline.toLowerCase().includes('github') || link.url.toLowerCase().includes('github.com');
+                          if (isVideo) {
+                            return (
+                              <button
+                                key={link.id}
+                                type="button"
+                                className="project-card-btn video-btn"
+                                aria-label={`${project.title} ${link.headline}`}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  analytics.trackProjectInteraction(project.title, 'video');
+                                  onOpenVideo(link.url, project.title);
+                                }}
+                              >
+                                <i className="fas fa-play" aria-hidden="true"></i>
+                                <span>{link.headline}</span>
+                              </button>
+                            );
+                          }
+                          return (
+                            <a
+                              key={link.id}
+                              href={link.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className={`project-card-btn ${isGithub ? 'github-btn' : 'live-btn'}`}
+                              aria-label={`${project.title} ${link.headline}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                analytics.trackProjectInteraction(project.title, isGithub ? 'github' : 'live');
+                              }}
+                            >
+                              <i className={getLinkIconClass(link)} aria-hidden="true"></i>
+                              <span>{link.headline}</span>
+                            </a>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
                 </div>
               );
@@ -278,56 +265,51 @@ export const ProjectsSection: React.FC<ProjectsSectionProps> = ({ onOpenVideo })
                 </div>
               </div>
 
-              {(selectedProject.github || selectedProject.demo || selectedProject.videoDemo) && (
-                <div className="project-detail-actions">
-                  {selectedProject.demo && (
-                    <a
-                      href={selectedProject.demo}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="project-detail-btn primary"
-                      onClick={() =>
-                        analytics.trackProjectInteraction(selectedProject.title, 'live')
+              {(() => {
+                const modalLinks = resolveProjectLinks(selectedProject);
+                if (modalLinks.length === 0) return null;
+                return (
+                  <div className="project-detail-actions">
+                    {modalLinks.map((link, idx) => {
+                      const isVideo = isVideoLinkUrl(link.url);
+                      const isGithub = link.headline.toLowerCase().includes('github') || link.url.toLowerCase().includes('github.com');
+                      if (isVideo) {
+                        return (
+                          <button
+                            key={link.id}
+                            type="button"
+                            className={`project-detail-btn ${idx === 0 ? 'primary' : 'secondary'}`}
+                            onClick={() => {
+                              const title = selectedProject.title;
+                              setSelectedProject(null);
+                              analytics.trackProjectInteraction(title, 'video');
+                              onOpenVideo(link.url, title);
+                            }}
+                          >
+                            <i className="fas fa-play" aria-hidden="true"></i>
+                            <span>{link.headline}</span>
+                          </button>
+                        );
                       }
-                    >
-                      <i className="fas fa-globe" aria-hidden="true"></i>
-                      <span>Live Demo</span>
-                    </a>
-                  )}
-
-                  {selectedProject.github && (
-                    <a
-                      href={selectedProject.github}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="project-detail-btn secondary"
-                      onClick={() =>
-                        analytics.trackProjectInteraction(selectedProject.title, 'github')
-                      }
-                    >
-                      <i className="fab fa-github" aria-hidden="true"></i>
-                      <span>GitHub Repository</span>
-                    </a>
-                  )}
-
-                  {selectedProject.videoDemo && (
-                    <button
-                      type="button"
-                      className="project-detail-btn secondary"
-                      onClick={() => {
-                        const videoSrc = selectedProject.videoDemo!;
-                        const title = selectedProject.title;
-                        setSelectedProject(null);
-                        analytics.trackProjectInteraction(title, 'video');
-                        onOpenVideo(videoSrc, title);
-                      }}
-                    >
-                      <i className="fas fa-play" aria-hidden="true"></i>
-                      <span>Watch Demo Video</span>
-                    </button>
-                  )}
-                </div>
-              )}
+                      return (
+                        <a
+                          key={link.id}
+                          href={link.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className={`project-detail-btn ${idx === 0 ? 'primary' : 'secondary'}`}
+                          onClick={() =>
+                            analytics.trackProjectInteraction(selectedProject.title, isGithub ? 'github' : 'live')
+                          }
+                        >
+                          <i className={getLinkIconClass(link)} aria-hidden="true"></i>
+                          <span>{link.headline}</span>
+                        </a>
+                      );
+                    })}
+                  </div>
+                );
+              })()}
             </div>
           </div>
         </div>

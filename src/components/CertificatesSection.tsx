@@ -3,7 +3,11 @@ import { Link } from 'react-router-dom';
 import { Certificate } from '../types';
 import { DriveImage } from './DriveImage';
 import { getCertificateBadgeLabel } from '../utils/drive';
-import { getHomepageCertificates, getMobileHomepageCertificates } from '../services/certificateService';
+import {
+  getHomepageCertificates,
+  getMobileHomepageCertificates,
+  isPublicationCertificate,
+} from '../services/certificateService';
 
 interface CertificatesSectionProps {
   certificates: Certificate[];
@@ -55,52 +59,55 @@ export const CertificatesSection: React.FC<CertificatesSectionProps> = ({
           </header>
 
           <div id="featuredCertificateContainer" className="certificate-grid">
-            {displayCertificates.map((cert, index) => (
-              <div
-                key={`${cert.title}-${index}`}
-                className="certificate-card highlighted-certificate"
-                tabIndex={0}
-                role="button"
-                aria-label={`View ${cert.viewAchievement ? 'achievement' : 'certificate'} for ${cert.title}`}
-                onClick={() => onSelectCertificate(cert)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    onSelectCertificate(cert);
-                  }
-                }}
-              >
-                <div className="highlight-badge">
-                  {getCertificateBadgeLabel(cert.category)}
-                </div>
-
-                {cert.featured && (
-                  <div className="featured-indicator-badge" title="Featured Certificate">
-                    <i className="fas fa-star" aria-hidden="true"></i>
-                    <span>Featured</span>
+            {displayCertificates.map((cert, index) => {
+              const isPub = isPublicationCertificate(cert);
+              return (
+                <div
+                  key={`${cert.title}-${index}`}
+                  className="certificate-card highlighted-certificate"
+                  tabIndex={0}
+                  role="button"
+                  aria-label={`View details for ${cert.title}`}
+                  onClick={() => onSelectCertificate(cert)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      onSelectCertificate(cert);
+                    }
+                  }}
+                >
+                  <div className="highlight-badge">
+                    {getCertificateBadgeLabel(cert.category)}
                   </div>
-                )}
 
-                <DriveImage
-                  driveUrl={cert.driveLink}
-                  alt={cert.title}
-                  className="certificate-thumb"
-                />
+                  {cert.featured && (
+                    <div className="featured-indicator-badge" title="Featured Certificate">
+                      <i className="fas fa-star" aria-hidden="true"></i>
+                      <span>Featured</span>
+                    </div>
+                  )}
 
-                <div className="certificate-title">{cert.title}</div>
+                  <DriveImage
+                    driveUrl={cert.driveLink}
+                    thumbnailUrl={cert.thumbnailUrl}
+                    alt={cert.title}
+                    className="certificate-thumb"
+                    fitMode={isPub ? 'contain' : 'cover'}
+                  />
 
-                <div className="certificate-info-row">
-                  <span className="cert-card-issuer">{cert.issuer}</span>
-                  <span className="cert-card-year">{cert.year}</span>
-                </div>
+                  <div className="certificate-title">{cert.title}</div>
 
-                {cert.viewAchievement && (
+                  <div className="certificate-info-row">
+                    <span className="cert-card-issuer">{cert.issuer}</span>
+                    <span className="cert-card-year">{cert.year}</span>
+                  </div>
+
                   <div className="view-achievement-hint">
-                    View Achievement <i className="fas fa-arrow-right"></i>
+                    View Details <i className="fas fa-arrow-right" aria-hidden="true"></i>
                   </div>
-                )}
-              </div>
-            ))}
+                </div>
+              );
+            })}
           </div>
 
           <div className="view-all-wrapper">

@@ -181,6 +181,56 @@
   ],
   "certificates": [
     {
+      "id": "cert_pub_dvc_hbrp_2027",
+      "title": "Research Paper Publication – Digital Vision Companion",
+      "issuer": "HBRP Publication Pvt. Ltd.",
+      "year": "2027",
+      "category": "Research Publication",
+      "featured": true,
+      "viewAchievement": true,
+      "driveLink": "/assets/aistudio/hbrp_publication_822305c3.pdf",
+      "github": "https://github.com/bharath2957s/Digital-Vision-Companion.git",
+      "achievement": {
+        "experience": "Successfully published my mini-project research paper, Digital Vision Companion, in Recent Trends in Computer Graphics and Multimedia Technology. The project explores an AI-powered assistive vision system integrating object detection, text reading and audio guidance to support visually impaired individuals. This achievement represents my practical project development and research experience.",
+        "eventPhotos": [],
+        "github": "https://github.com/bharath2957s/Digital-Vision-Companion.git"
+      },
+      "publication": {
+        "manuscriptTitle": "Digital Vision Companion: A Browser-Based AI Assistive Vision System for Object Detection, Text Reading and Audio Guidance for Visually Impaired Users",
+        "journal": "Recent Trends in Computer Graphics and Multimedia Technology",
+        "volume": "9",
+        "issue": "01",
+        "year": "2027",
+        "publicationDate": "09/12/2026",
+        "publisher": "HBRP Publication Pvt. Ltd.",
+        "eIssn": "3049-0804",
+        "doi": "https://doi.org/10.5281/zenodo.24998721",
+        "signedBy": "Poonam Barla, Publication Team"
+      },
+      "status": "published",
+      "order": 1,
+      "createdAt": "2026-12-24T12:24:13.970Z",
+      "updatedAt": "2026-12-24T13:07:54.771Z",
+      "thumbnailUrl": "/assets/aistudio/hbrp_publication_thumb.png",
+      "links": [
+        {
+          "id": "dvc_link_doi",
+          "headline": "Published Paper (DOI)",
+          "url": "https://doi.org/10.5281/zenodo.24998721"
+        },
+        {
+          "id": "dvc_link_cert",
+          "headline": "Publication Certificate",
+          "url": "/assets/aistudio/hbrp_publication_822305c3.pdf"
+        },
+        {
+          "id": "dvc_link_github",
+          "headline": "Source Code on GitHub",
+          "url": "https://github.com/bharath2957s/Digital-Vision-Companion.git"
+        }
+      ]
+    },
+    {
       "id": "cert_001",
       "title": "PYTHON PROGRAMMING BY VEDA TECHNOLOGY",
       "issuer": "Veda Technology",
@@ -201,7 +251,7 @@
         "github": "https://github.com/Mayurhr/veda-technology-internship"
       },
       "status": "published",
-      "order": 1
+      "order": 2
     },
     {
       "id": "cert_002",
@@ -225,7 +275,7 @@
         ]
       },
       "status": "published",
-      "order": 2
+      "order": 3
     },
     {
       "id": "cert_003",
@@ -242,7 +292,7 @@
       "demoVideo": "",
       "achievement": null,
       "status": "published",
-      "order": 3
+      "order": 4
     },
     {
       "id": "cert_004",
@@ -259,7 +309,7 @@
       "demoVideo": "",
       "achievement": null,
       "status": "published",
-      "order": 4
+      "order": 5
     },
     {
       "id": "cert_005",
@@ -276,7 +326,7 @@
       "demoVideo": "",
       "achievement": null,
       "status": "published",
-      "order": 5
+      "order": 6
     },
     {
       "id": "cert_006",
@@ -293,7 +343,7 @@
       "demoVideo": "",
       "achievement": null,
       "status": "published",
-      "order": 6
+      "order": 7
     },
     {
       "id": "cert_007",
@@ -310,7 +360,7 @@
       "demoVideo": "",
       "achievement": null,
       "status": "published",
-      "order": 7
+      "order": 8
     },
     {
       "id": "cert_008",
@@ -327,7 +377,7 @@
       "demoVideo": "",
       "achievement": null,
       "status": "published",
-      "order": 8
+      "order": 9
     },
     {
       "id": "cert_009",
@@ -344,7 +394,7 @@
       "demoVideo": "",
       "achievement": null,
       "status": "published",
-      "order": 9
+      "order": 10
     },
     {
       "id": "cert_010",
@@ -361,7 +411,7 @@
       "demoVideo": "",
       "achievement": null,
       "status": "published",
-      "order": 10
+      "order": 11
     },
     {
       "id": "cert_011",
@@ -378,7 +428,7 @@
       "demoVideo": "",
       "achievement": null,
       "status": "published",
-      "order": 11
+      "order": 12
     },
     {
       "id": "cert_012",
@@ -395,7 +445,7 @@
       "demoVideo": "",
       "achievement": null,
       "status": "published",
-      "order": 12
+      "order": 13
     },
     {
       "id": "cert_013",
@@ -412,7 +462,7 @@
       "demoVideo": "",
       "achievement": null,
       "status": "published",
-      "order": 13
+      "order": 14
     },
     {
       "id": "cert_014",
@@ -429,7 +479,7 @@
       "demoVideo": "",
       "achievement": null,
       "status": "published",
-      "order": 14
+      "order": 15
     },
     {
       "id": "cert_015",
@@ -446,7 +496,7 @@
       "demoVideo": "",
       "achievement": null,
       "status": "published",
-      "order": 15
+      "order": 16
     },
     {
       "id": "cert_016",
@@ -463,7 +513,7 @@
       "demoVideo": "",
       "achievement": null,
       "status": "published",
-      "order": 16
+      "order": 17
     },
     {
       "id": "cert_017",
@@ -480,7 +530,7 @@
       "demoVideo": "",
       "achievement": null,
       "status": "published",
-      "order": 17
+      "order": 18
     },
     {
       "id": "cert_018",
@@ -497,7 +547,7 @@
       "demoVideo": "",
       "achievement": null,
       "status": "published",
-      "order": 18
+      "order": 19
     },
     {
       "id": "cert_019",
@@ -514,7 +564,7 @@
       "demoVideo": "",
       "achievement": null,
       "status": "published",
-      "order": 19
+      "order": 20
     },
     {
       "id": "cert_020",
@@ -531,7 +581,7 @@
       "demoVideo": "",
       "achievement": null,
       "status": "published",
-      "order": 20
+      "order": 21
     },
     {
       "id": "cert_021",
@@ -548,7 +598,7 @@
       "demoVideo": "",
       "achievement": null,
       "status": "published",
-      "order": 21
+      "order": 22
     },
     {
       "id": "cert_022",
@@ -565,7 +615,7 @@
       "demoVideo": "",
       "achievement": null,
       "status": "published",
-      "order": 22
+      "order": 23
     },
     {
       "id": "cert_023",
@@ -582,7 +632,7 @@
       "demoVideo": "",
       "achievement": null,
       "status": "published",
-      "order": 23
+      "order": 24
     },
     {
       "id": "cert_024",
@@ -599,7 +649,7 @@
       "demoVideo": "",
       "achievement": null,
       "status": "published",
-      "order": 24
+      "order": 25
     },
     {
       "id": "cert_025",
@@ -616,7 +666,7 @@
       "demoVideo": "",
       "achievement": null,
       "status": "published",
-      "order": 25
+      "order": 26
     },
     {
       "id": "cert_026",
@@ -633,7 +683,7 @@
       "demoVideo": "",
       "achievement": null,
       "status": "published",
-      "order": 26
+      "order": 27
     },
     {
       "id": "cert_027",
@@ -650,7 +700,7 @@
       "demoVideo": "",
       "achievement": null,
       "status": "published",
-      "order": 27
+      "order": 28
     },
     {
       "id": "cert_028",
@@ -667,7 +717,7 @@
       "demoVideo": "",
       "achievement": null,
       "status": "published",
-      "order": 28
+      "order": 29
     },
     {
       "id": "cert_029",
@@ -684,7 +734,7 @@
       "demoVideo": "",
       "achievement": null,
       "status": "published",
-      "order": 29
+      "order": 30
     },
     {
       "id": "cert_030",
@@ -701,7 +751,7 @@
       "demoVideo": "",
       "achievement": null,
       "status": "published",
-      "order": 30
+      "order": 31
     },
     {
       "id": "cert_031",
@@ -718,7 +768,7 @@
       "demoVideo": "",
       "achievement": null,
       "status": "published",
-      "order": 31
+      "order": 32
     },
     {
       "id": "cert_032",
@@ -735,7 +785,7 @@
       "demoVideo": "",
       "achievement": null,
       "status": "published",
-      "order": 32
+      "order": 33
     },
     {
       "id": "cert_033",
@@ -752,7 +802,7 @@
       "demoVideo": "",
       "achievement": null,
       "status": "published",
-      "order": 33
+      "order": 34
     },
     {
       "id": "cert_034",
@@ -769,7 +819,7 @@
       "demoVideo": "",
       "achievement": null,
       "status": "published",
-      "order": 34
+      "order": 35
     },
     {
       "id": "cert_035",
@@ -786,7 +836,7 @@
       "demoVideo": "",
       "achievement": null,
       "status": "published",
-      "order": 35
+      "order": 36
     },
     {
       "id": "cert_036",
@@ -803,7 +853,7 @@
       "demoVideo": "",
       "achievement": null,
       "status": "published",
-      "order": 36
+      "order": 37
     },
     {
       "id": "cert_037",
@@ -820,7 +870,7 @@
       "demoVideo": "",
       "achievement": null,
       "status": "published",
-      "order": 37
+      "order": 38
     },
     {
       "id": "cert_038",
@@ -837,7 +887,7 @@
       "demoVideo": "",
       "achievement": null,
       "status": "published",
-      "order": 38
+      "order": 39
     },
     {
       "id": "cert_039",
@@ -854,7 +904,7 @@
       "demoVideo": "",
       "achievement": null,
       "status": "published",
-      "order": 39
+      "order": 40
     },
     {
       "id": "cert_040",
@@ -880,7 +930,7 @@
         ]
       },
       "status": "published",
-      "order": 40,
+      "order": 41,
       "updatedAt": "2026-11-04T09:11:43.489Z"
     },
     {
@@ -908,7 +958,7 @@
         "github": "https://github.com/bharath2957s/Advance-fitness-tracker"
       },
       "status": "published",
-      "order": 41
+      "order": 42
     },
     {
       "id": "cert_042",
@@ -934,7 +984,7 @@
         "github": "https://github.com/bharath2957s/Medscript-ai.git"
       },
       "status": "published",
-      "order": 42
+      "order": 43
     },
     {
       "id": "cert_043",
@@ -960,7 +1010,7 @@
         "demoVideo": "assest/videos/demo.mp4"
       },
       "status": "published",
-      "order": 43
+      "order": 44
     },
     {
       "id": "cert_044",
@@ -985,7 +1035,7 @@
         "presentation": "https://drive.google.com/file/d/1MQp8dD3izQNAk3q9L0vhY4B9CIKOS_Tz/view?usp=drive_link"
       },
       "status": "published",
-      "order": 44
+      "order": 45
     },
     {
       "id": "cert_045",
@@ -1002,7 +1052,7 @@
       "demoVideo": "",
       "achievement": null,
       "status": "published",
-      "order": 45
+      "order": 46
     },
     {
       "id": "cert_046",
@@ -1019,7 +1069,7 @@
       "demoVideo": "",
       "achievement": null,
       "status": "published",
-      "order": 46
+      "order": 47
     },
     {
       "id": "cert_047",
@@ -1036,7 +1086,7 @@
       "demoVideo": "",
       "achievement": null,
       "status": "published",
-      "order": 47
+      "order": 48
     },
     {
       "id": "cert_048",
@@ -1053,7 +1103,7 @@
       "demoVideo": "",
       "achievement": null,
       "status": "published",
-      "order": 48
+      "order": 49
     },
     {
       "id": "cert_049",
@@ -1070,7 +1120,7 @@
       "demoVideo": "",
       "achievement": null,
       "status": "published",
-      "order": 49
+      "order": 50
     }
   ],
   "profile": {
@@ -1092,7 +1142,7 @@
     "updatedAt": "2026-11-15T11:13:09.985Z",
     "fileName": "Mayur_HR_resume.pdf"
   },
-  "lastUpdated": "2026-11-15T11:34:05.710Z",
+  "lastUpdated": "2026-12-24T13:08:06.733Z",
   "qualifications": [
     {
       "id": "qual_001",
@@ -4572,24 +4622,188 @@
       "engagementSeconds": 3,
       "metadata": {},
       "isTest": false
-    }
-  ],
-  "messages": [
+    },
     {
-      "id": "msg_1793866234677_jdgfn",
-      "name": "Portfolio Visitor",
-      "email": "visitor@example.com",
-      "subject": "Project",
-      "message": "Hello Mayur, I would love to collaborate on a new project.",
-      "timestamp": "2026-11-05T08:10:34.677Z",
-      "isRead": false,
-      "status": "unread",
-      "ip": "127.0.0.1"
+      "id": "evt_1798115065638_faktig",
+      "eventType": "engagement_heartbeat",
+      "visitorId": "vid_my1grwut_5kowam2v",
+      "sessionId": "sid_my1hz95e_56vmt268",
+      "timestamp": "2026-12-24T12:24:25.638Z",
+      "deviceCategory": "desktop",
+      "referrer": "aistudio.google.com",
+      "engagementSeconds": 30,
+      "metadata": {},
+      "isTest": false
+    },
+    {
+      "id": "evt_1798115095583_dtkyh4",
+      "eventType": "engagement_heartbeat",
+      "visitorId": "vid_my1grwut_5kowam2v",
+      "sessionId": "sid_my1hz95e_56vmt268",
+      "timestamp": "2026-12-24T12:24:55.583Z",
+      "deviceCategory": "desktop",
+      "referrer": "aistudio.google.com",
+      "engagementSeconds": 20,
+      "metadata": {},
+      "isTest": false
+    },
+    {
+      "id": "evt_1798117341611_4draak",
+      "eventType": "session_start",
+      "visitorId": "vid_my1kn0d1_c5g8vxep",
+      "sessionId": "sid_my1kn0d1_bz6u91oe",
+      "timestamp": "2026-12-24T13:02:21.611Z",
+      "deviceCategory": "desktop",
+      "referrer": "direct",
+      "metadata": {},
+      "isTest": false
+    },
+    {
+      "id": "evt_1798117341618_ghsy6q",
+      "eventType": "page_view",
+      "visitorId": "vid_my1kn0d1_c5g8vxep",
+      "sessionId": "sid_my1kn0d1_bz6u91oe",
+      "timestamp": "2026-12-24T13:02:21.618Z",
+      "targetId": "/",
+      "deviceCategory": "desktop",
+      "referrer": "direct",
+      "metadata": {},
+      "isTest": false
+    },
+    {
+      "id": "evt_1798117341690_w67qb1",
+      "eventType": "page_view",
+      "visitorId": "vid_my1kn0d1_c5g8vxep",
+      "sessionId": "sid_my1kn0d1_bz6u91oe",
+      "timestamp": "2026-12-24T13:02:21.690Z",
+      "targetId": "/",
+      "deviceCategory": "desktop",
+      "referrer": "direct",
+      "metadata": {},
+      "isTest": false
+    },
+    {
+      "id": "evt_1798117355547_0wy22q",
+      "eventType": "section_view",
+      "visitorId": "vid_my1kn0d1_c5g8vxep",
+      "sessionId": "sid_my1kn0d1_bz6u91oe",
+      "timestamp": "2026-12-24T13:02:35.547Z",
+      "targetId": "skills",
+      "targetType": "section",
+      "deviceCategory": "desktop",
+      "referrer": "direct",
+      "metadata": {},
+      "isTest": false
+    },
+    {
+      "id": "evt_1798117362470_mkeirj",
+      "eventType": "section_view",
+      "visitorId": "vid_my1kn0d1_c5g8vxep",
+      "sessionId": "sid_my1kn0d1_bz6u91oe",
+      "timestamp": "2026-12-24T13:02:42.470Z",
+      "targetId": "certificates",
+      "targetType": "section",
+      "deviceCategory": "desktop",
+      "referrer": "direct",
+      "metadata": {},
+      "isTest": false
+    },
+    {
+      "id": "evt_1798117363467_101o0l",
+      "eventType": "certificate_view",
+      "visitorId": "vid_my1kn0d1_c5g8vxep",
+      "sessionId": "sid_my1kn0d1_bz6u91oe",
+      "timestamp": "2026-12-24T13:02:43.467Z",
+      "targetId": "Research Paper Publication – Digital Vision Companion",
+      "targetType": "certificate",
+      "deviceCategory": "desktop",
+      "referrer": "direct",
+      "metadata": {
+        "action": "view_modal"
+      },
+      "isTest": false
+    },
+    {
+      "id": "evt_1798117367334_mtai3y",
+      "eventType": "engagement_heartbeat",
+      "visitorId": "vid_my1kn0d1_c5g8vxep",
+      "sessionId": "sid_my1kn0d1_bz6u91oe",
+      "timestamp": "2026-12-24T13:02:47.334Z",
+      "deviceCategory": "desktop",
+      "referrer": "direct",
+      "engagementSeconds": 25,
+      "metadata": {},
+      "isTest": false
+    },
+    {
+      "id": "evt_1798117381109_uw7nuo",
+      "eventType": "section_view",
+      "visitorId": "vid_my1kn0d1_c5g8vxep",
+      "sessionId": "sid_my1kn0d1_bz6u91oe",
+      "timestamp": "2026-12-24T13:03:01.109Z",
+      "targetId": "contact",
+      "targetType": "section",
+      "deviceCategory": "desktop",
+      "referrer": "direct",
+      "metadata": {},
+      "isTest": false
+    },
+    {
+      "id": "evt_1798117383088_7g87qj",
+      "eventType": "engagement_heartbeat",
+      "visitorId": "vid_my1kn0d1_c5g8vxep",
+      "sessionId": "sid_my1kn0d1_bz6u91oe",
+      "timestamp": "2026-12-24T13:03:03.088Z",
+      "deviceCategory": "desktop",
+      "referrer": "direct",
+      "engagementSeconds": 13,
+      "metadata": {},
+      "isTest": false
+    },
+    {
+      "id": "evt_1798117383929_t434ud",
+      "eventType": "section_view",
+      "visitorId": "vid_my1kn0d1_c5g8vxep",
+      "sessionId": "sid_my1kn0d1_bz6u91oe",
+      "timestamp": "2026-12-24T13:03:03.929Z",
+      "targetId": "about",
+      "targetType": "section",
+      "deviceCategory": "desktop",
+      "referrer": "direct",
+      "metadata": {},
+      "isTest": false
+    },
+    {
+      "id": "evt_1798117385040_23b52n",
+      "eventType": "engagement_heartbeat",
+      "visitorId": "vid_my1kn0d1_c5g8vxep",
+      "sessionId": "sid_my1kn0d1_bz6u91oe",
+      "timestamp": "2026-12-24T13:03:05.040Z",
+      "deviceCategory": "desktop",
+      "referrer": "direct",
+      "engagementSeconds": 2,
+      "metadata": {},
+      "isTest": false
     }
   ],
+  "messages": [],
   "mediaAssets": [],
   "appliedMigrations": [
     "featured_projects_v1_2026_11",
-    "attached_resume_mayur_hr_v1_2026_11_15"
-  ]
+    "attached_resume_mayur_hr_v1_2026_11_15",
+    "hbrp_publication_dvc_v1_2026_12"
+  ],
+  "experiences": [],
+  "siteSettings": {
+    "id": "main",
+    "siteTitle": "Mayur H R Portfolio",
+    "showAbout": true,
+    "showEducation": true,
+    "showSkills": true,
+    "showExperience": true,
+    "showCertificates": true,
+    "showProjects": true,
+    "showContact": true,
+    "showAiAssistant": true
+  }
 }

@@ -1,5 +1,24 @@
 import React from 'react';
 
+export interface CustomLink {
+  id: string;
+  headline: string;
+  url: string;
+}
+
+export interface PublicationDetails {
+  manuscriptTitle?: string;
+  journal?: string;
+  volume?: string;
+  issue?: string;
+  year?: string;
+  publicationDate?: string;
+  publisher?: string;
+  eIssn?: string;
+  doi?: string;
+  signedBy?: string;
+}
+
 export interface Achievement {
   experience?: string;
   eventPhotos?: string[];
@@ -17,7 +36,10 @@ export interface Certificate {
   featured?: boolean;
   viewAchievement?: boolean;
   driveLink: string;
+  thumbnailUrl?: string;
   achievement?: Achievement;
+  publication?: PublicationDetails;
+  links?: CustomLink[];
   github?: string;
   presentation?: string;
   offerLetter?: string;
@@ -33,6 +55,7 @@ export interface Project {
   tech: string[];
   cardTech?: string[];
   features?: string[];
+  links?: CustomLink[];
   github?: string;
   demo?: string;
   videoDemo?: string;

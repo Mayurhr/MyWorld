@@ -3,45 +3,29 @@ import { Link } from 'react-router-dom';
 import {
   getProjects,
   getCertificates,
-  getProfile,
-  getResume,
-  seedInitialPortfolioData,
   exportPortfolioBackup,
-  getStorageStatus,
   portfolioService,
-  StorageStatus,
   ProjectItem,
   CertificateItem,
   QualificationItem,
   SkillCategoryItem,
   SocialLinkItem,
+  ExperienceItem,
 } from '../../services/portfolioService';
-import { useAdminAuth } from '../../context/AdminAuthContext';
-import {
-  CloudinaryStatus,
-  getCloudinaryStatus,
-  listMediaAssets,
-  MediaAsset,
-} from '../../services/mediaStorageService';
 
 export const AdminOverview: React.FC = () => {
-  const { driveToken } = useAdminAuth();
   const [projects, setProjects] = useState<ProjectItem[]>([]);
   const [certificates, setCertificates] = useState<CertificateItem[]>([]);
   const [qualifications, setQualifications] = useState<QualificationItem[]>([]);
   const [skillCategories, setSkillCategories] = useState<SkillCategoryItem[]>([]);
   const [socialLinks, setSocialLinks] = useState<SocialLinkItem[]>([]);
-  const [mediaAssets, setMediaAssets] = useState<MediaAsset[]>([]);
-  const [cloudinaryStatus, setCloudinaryStatus] = useState<CloudinaryStatus | null>(null);
-  const [storageStatus, setStorageStatus] = useState<StorageStatus | null>(null);
+  const [experiences, setExperiences] = useState<ExperienceItem[]>([]);
   const [messageCounts, setMessageCounts] = useState<{ total: number; unread: number }>({
     total: 0,
     unread: 0,
   });
   const [loading, setLoading] = useState<boolean>(true);
-  const [isSeeding, setIsSeeding] = useState<boolean>(false);
-  const [confirmSync, setConfirmSync] = useState<boolean>(false);
-  const [seedMessage, setSeedMessage] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const loadMetrics = async () => {
     try {
@@ -50,15 +34,13 @@ export const AdminOverview: React.FC = () => {
       const headers: Record<string, string> = {};
       if (token) headers['Authorization'] = `Bearer ${token}`;
 
-      const [projList, certList, qualList, skillsList, socialList, mediaList, cloudStat, storStat, statsRes] = await Promise.all([
+      const [projList, certList, qualList, skillsList, socialList, expList, statsRes] = await Promise.all([
         getProjects(true),
         getCertificates(true),
         portfolioService.getAdminQualifications().catch(() => []),
         portfolioService.getAdminSkills().catch(() => []),
         portfolioService.getAdminSocialLinks().catch(() => []),
-        listMediaAssets(true).catch(() => []),
-        getCloudinaryStatus().catch(() => null),
-        getStorageStatus().catch(() => null),
+        portfolioService.getAdminExperiences().catch(() => []),
         fetch('/api/admin/stats', { headers, credentials: 'include', cache: 'no-store' })
           .then((r) => (r.ok ? r.json() : null))
           .catch(() => null),
@@ -68,9 +50,7 @@ export const AdminOverview: React.FC = () => {
       setQualifications(qualList);
       setSkillCategories(skillsList);
       setSocialLinks(socialList);
-      setMediaAssets(mediaList);
-      setCloudinaryStatus(cloudStat);
-      setStorageStatus(storStat);
+      setExperiences(expList);
       if (statsRes) {
         setMessageCounts({
           total: Number(statsRes.totalMessages || 0),
@@ -88,29 +68,6 @@ export const AdminOverview: React.FC = () => {
     loadMetrics();
   }, []);
 
-  const handleSeedData = async () => {
-    if (!confirmSync) {
-      setConfirmSync(true);
-      setTimeout(() => setConfirmSync(false), 5000);
-      return;
-    }
-
-    try {
-      setConfirmSync(false);
-      setIsSeeding(true);
-      setSeedMessage(null);
-      const result = await seedInitialPortfolioData(false);
-      setSeedMessage(
-        `✓ Data Sync Complete: ${result.certificatesSeeded} certificates and ${result.projectsSeeded} projects are active in Cloud Firestore.`
-      );
-      await loadMetrics();
-    } catch (err: any) {
-      setSeedMessage(`Error syncing data: ${err.message}`);
-    } finally {
-      setIsSeeding(false);
-    }
-  };
-
   const handleDownloadBackup = async () => {
     try {
       const backupJson = await exportPortfolioBackup();
@@ -122,7 +79,7 @@ export const AdminOverview: React.FC = () => {
       a.click();
       URL.revokeObjectURL(url);
     } catch (err: any) {
-      setSeedMessage(`Failed to generate backup JSON: ${err?.message || 'Unknown error'}`);
+      setNotice(`Failed to generate backup JSON: ${err?.message || 'Unknown error'}`);
     }
   };
 
@@ -158,7 +115,7 @@ export const AdminOverview: React.FC = () => {
           </p>
         </div>
 
-        <div style={{ display: 'flex', gap: '10px' }}>
+        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
           <button
             type="button"
             onClick={handleDownloadBackup}
@@ -180,105 +137,36 @@ export const AdminOverview: React.FC = () => {
             <span>Export Backup</span>
           </button>
 
-          <button
-            type="button"
-            onClick={handleSeedData}
-            disabled={isSeeding}
+          <Link
+            to="/admin/certificates"
             style={{
               padding: '9px 16px',
-              background: confirmSync
-                ? 'linear-gradient(135deg, #059669, #10b981)'
-                : 'linear-gradient(135deg, #2563eb, #3b82f6)',
-              border: 'none',
+              background: 'linear-gradient(135deg, #2563eb, #3b82f6)',
               borderRadius: '10px',
               color: '#fff',
               fontSize: '0.85rem',
               fontWeight: 600,
-              cursor: isSeeding ? 'not-allowed' : 'pointer',
+              textDecoration: 'none',
               display: 'inline-flex',
               alignItems: 'center',
               gap: '8px',
               boxShadow: '0 4px 12px rgba(37, 99, 235, 0.3)',
             }}
           >
-            <i className={isSeeding ? 'fas fa-spinner fa-spin' : 'fas fa-sync'}></i>
-            <span>
-              {isSeeding
-                ? 'Syncing...'
-                : confirmSync
-                ? 'Click Again to Confirm Sync'
-                : 'Sync Firestore Database'}
-            </span>
-          </button>
+            <i className="fas fa-plus"></i>
+            <span>Add Certificate</span>
+          </Link>
         </div>
       </div>
 
-      {/* Persistence Mode Banner */}
-      {storageStatus && (
-        <div
-          style={{
-            padding: '12px 16px',
-            backgroundColor:
-              storageStatus.mode === 'firestore'
-                ? 'rgba(16, 185, 129, 0.1)'
-                : 'rgba(245, 158, 11, 0.12)',
-            border:
-              storageStatus.mode === 'firestore'
-                ? '1px solid rgba(16, 185, 129, 0.28)'
-                : '1px solid rgba(245, 158, 11, 0.35)',
-            borderRadius: '12px',
-            marginBottom: '20px',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            flexWrap: 'wrap',
-            gap: '10px',
-            fontSize: '0.84rem',
-          }}
-        >
-          <div
-            style={{
-              color: storageStatus.mode === 'firestore' ? '#6ee7b7' : '#fcd34d',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '8px',
-            }}
-          >
-            <i
-              className={
-                storageStatus.mode === 'firestore'
-                  ? 'fas fa-database'
-                  : 'fas fa-exclamation-triangle'
-              }
-            ></i>
-            <span>
-              {storageStatus.mode === 'firestore'
-                ? `Permanent Cloud Firestore active (${storageStatus.projectId} / ${storageStatus.databaseId || '(default)'})`
-                : `Local file fallback active (${storageStatus.reason || 'Set FIREBASE_SERVICE_ACCOUNT_JSON for permanent Cloud Firestore persistence across server restarts'}).`}
-            </span>
-          </div>
-          <span
-            style={{
-              fontSize: '0.76rem',
-              color: cloudinaryStatus?.configured ? '#6ee7b7' : '#fbbf24',
-              fontWeight: 600,
-            }}
-          >
-            {cloudinaryStatus?.configured
-              ? `Cloudinary Media: ${cloudinaryStatus.cloudName}`
-              : 'Cloudinary Media: Missing Env Secrets'}
-          </span>
-        </div>
-      )}
-
-      {seedMessage && (
+      {notice && (
         <div
           style={{
             padding: '14px 18px',
-            backgroundColor: seedMessage.startsWith('✓') ? 'rgba(16, 185, 129, 0.15)' : 'rgba(239, 68, 68, 0.15)',
-            border: seedMessage.startsWith('✓') ? '1px solid rgba(16, 185, 129, 0.3)' : '1px solid rgba(239, 68, 68, 0.3)',
+            backgroundColor: 'rgba(239, 68, 68, 0.15)',
+            border: '1px solid rgba(239, 68, 68, 0.3)',
             borderRadius: '12px',
-            color: seedMessage.startsWith('✓') ? '#6ee7b7' : '#fca5a5',
+            color: '#fca5a5',
             fontSize: '0.9rem',
             marginBottom: '24px',
             display: 'flex',
@@ -286,10 +174,10 @@ export const AdminOverview: React.FC = () => {
             justifyContent: 'space-between',
           }}
         >
-          <span>{seedMessage}</span>
+          <span>{notice}</span>
           <button
             type="button"
-            onClick={() => setSeedMessage(null)}
+            onClick={() => setNotice(null)}
             style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer' }}
           >
             ✕
@@ -591,9 +479,9 @@ export const AdminOverview: React.FC = () => {
           </div>
         </Link>
 
-        {/* Media Manager & Cloud Storage Card */}
+        {/* Experience Card */}
         <Link
-          to="/admin/media"
+          to="/admin/experience"
           style={{
             backgroundColor: '#121214',
             border: '1px solid #27272a',
@@ -605,38 +493,28 @@ export const AdminOverview: React.FC = () => {
           }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '14px' }}>
-            <span style={{ fontSize: '0.85rem', color: '#a1a1aa', fontWeight: 500 }}>Media Manager</span>
+            <span style={{ fontSize: '0.85rem', color: '#a1a1aa', fontWeight: 500 }}>Experience Entries</span>
             <div
               style={{
                 width: '38px',
                 height: '38px',
                 borderRadius: '10px',
-                backgroundColor: 'rgba(16, 185, 129, 0.15)',
-                color: '#34d399',
+                backgroundColor: 'rgba(168, 85, 247, 0.15)',
+                color: '#c084fc',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
                 fontSize: '16px',
               }}
             >
-              <i className="fas fa-photo-video"></i>
+              <i className="fas fa-briefcase"></i>
             </div>
           </div>
           <div style={{ fontSize: '2rem', fontWeight: 800, color: '#fff', marginBottom: '8px' }}>
-            {mediaAssets.length}
+            {experiences.length}
           </div>
-          <div
-            style={{
-              fontSize: '0.78rem',
-              color: cloudinaryStatus?.configured === false ? '#fbbf24' : '#34d399',
-            }}
-          >
-            {cloudinaryStatus?.configured
-              ? `Cloudinary (${cloudinaryStatus.cloudName})`
-              : cloudinaryStatus?.configured === false
-              ? 'Setup Cloudinary Secrets'
-              : 'Cloudinary Media Ready'}
-            {driveToken ? ' • Drive Linked' : ''}
+          <div style={{ fontSize: '0.78rem', color: '#a1a1aa' }}>
+            Internships, work &amp; roles
           </div>
         </Link>
       </div>
@@ -758,7 +636,42 @@ export const AdminOverview: React.FC = () => {
           </div>
           <div>
             <div style={{ fontWeight: 600, fontSize: '0.95rem' }}>Manage Certificates</div>
-            <div style={{ color: '#71717a', fontSize: '0.78rem' }}>All 49 records &amp; photos</div>
+            <div style={{ color: '#71717a', fontSize: '0.78rem' }}>{certificates.length} records &amp; publications</div>
+          </div>
+        </Link>
+
+        <Link
+          to="/admin/experience"
+          style={{
+            backgroundColor: '#121214',
+            border: '1px solid #27272a',
+            borderRadius: '14px',
+            padding: '18px',
+            textDecoration: 'none',
+            color: '#fff',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '14px',
+          }}
+        >
+          <div
+            style={{
+              width: '42px',
+              height: '42px',
+              borderRadius: '10px',
+              backgroundColor: 'rgba(168, 85, 247, 0.12)',
+              color: '#c084fc',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              fontSize: '18px',
+            }}
+          >
+            <i className="fas fa-briefcase"></i>
+          </div>
+          <div>
+            <div style={{ fontWeight: 600, fontSize: '0.95rem' }}>Experience</div>
+            <div style={{ color: '#71717a', fontSize: '0.78rem' }}>{experiences.length} entries</div>
           </div>
         </Link>
 
@@ -943,7 +856,7 @@ export const AdminOverview: React.FC = () => {
         </Link>
 
         <Link
-          to="/admin/media"
+          to="/admin/settings"
           style={{
             backgroundColor: '#121214',
             border: '1px solid #27272a',
@@ -970,11 +883,11 @@ export const AdminOverview: React.FC = () => {
               fontSize: '18px',
             }}
           >
-            <i className="fas fa-photo-video"></i>
+            <i className="fas fa-sliders-h"></i>
           </div>
           <div>
-            <div style={{ fontWeight: 600, fontSize: '0.95rem' }}>Media Manager</div>
-            <div style={{ color: '#71717a', fontSize: '0.78rem' }}>Upload images &amp; PDFs</div>
+            <div style={{ fontWeight: 600, fontSize: '0.95rem' }}>Portfolio Settings</div>
+            <div style={{ color: '#71717a', fontSize: '0.78rem' }}>Section visibility &amp; title</div>
           </div>
         </Link>
 
@@ -1054,7 +967,7 @@ export const AdminOverview: React.FC = () => {
       </div>
 
       {/* Recent Updates & Published List Overview */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(400px, 1fr))', gap: '24px' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '24px' }}>
         {/* Recent Projects preview */}
         <div
           style={{

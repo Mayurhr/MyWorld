@@ -30,6 +30,12 @@ try {
 }
 import { projects as bundledProjects } from '../data/projects.ts';
 
+export interface CustomLinkItem {
+  id: string;
+  headline: string;
+  url: string;
+}
+
 export interface ProjectItem {
   id: string;
   title: string;
@@ -46,6 +52,7 @@ export interface ProjectItem {
   github?: string;
   demo?: string;
   videoDemo?: string;
+  links?: CustomLinkItem[];
   featured?: boolean;
   status: 'draft' | 'published';
   order: number;
@@ -62,6 +69,7 @@ export interface CertificateItem {
   featured: boolean;
   viewAchievement: boolean;
   driveLink: string;
+  thumbnailUrl?: string;
   cloudinaryUrl?: string;
   publicId?: string;
   cloudinaryResourceType?: 'image' | 'raw' | 'video';
@@ -71,7 +79,20 @@ export interface CertificateItem {
   presentation?: string;
   offerLetter?: string;
   demoVideo?: string;
+  links?: CustomLinkItem[];
   achievement?: any;
+  publication?: {
+    manuscriptTitle?: string;
+    journal?: string;
+    volume?: string;
+    issue?: string;
+    year?: string;
+    publicationDate?: string;
+    publisher?: string;
+    eIssn?: string;
+    doi?: string;
+    signedBy?: string;
+  };
   status: 'draft' | 'published';
   order: number;
   createdAt?: string;
@@ -83,9 +104,13 @@ import {
   type SkillCategoryItem,
   type SkillItem,
   type SocialLinkItem,
+  type ExperienceItem,
+  type SiteSettings,
   DEFAULT_QUALIFICATIONS,
   DEFAULT_SKILL_CATEGORIES,
   DEFAULT_SOCIAL_LINKS,
+  DEFAULT_EXPERIENCES,
+  DEFAULT_SITE_SETTINGS,
 } from '../data/portfolioDefaults.ts';
 
 export type {
@@ -93,11 +118,15 @@ export type {
   SkillCategoryItem,
   SkillItem,
   SocialLinkItem,
+  ExperienceItem,
+  SiteSettings,
 };
 export {
   DEFAULT_QUALIFICATIONS,
   DEFAULT_SKILL_CATEGORIES,
   DEFAULT_SOCIAL_LINKS,
+  DEFAULT_EXPERIENCES,
+  DEFAULT_SITE_SETTINGS,
 };
 
 export interface ProfileData {
@@ -175,6 +204,9 @@ export interface ContactMessage {
   isRead: boolean;
   status: 'unread' | 'read';
   readAt?: string;
+  notifiedAt?: string;
+  emailDeliveryStatus?: 'sent' | 'not_configured' | 'failed';
+  emailError?: string;
   ip?: string;
 }
 
@@ -211,6 +243,8 @@ export interface PortfolioStore {
   qualifications: QualificationItem[];
   skillCategories: SkillCategoryItem[];
   socialLinks: SocialLinkItem[];
+  experiences?: ExperienceItem[];
+  siteSettings?: SiteSettings;
   profile: ProfileData;
   resume: ResumeData;
   mediaAssets?: MediaAssetRecord[];
@@ -267,6 +301,7 @@ function initializeDefaultStore(): PortfolioStore {
     offerLetter: c.offerLetter || c.achievement?.offerLetter || '',
     demoVideo: c.demoVideo || c.achievement?.demoVideo || '',
     achievement: c.achievement || null,
+    ...(c.publication ? { publication: c.publication } : {}),
     status: 'published',
     order: idx + 1,
   }));
@@ -277,6 +312,8 @@ function initializeDefaultStore(): PortfolioStore {
     qualifications: DEFAULT_QUALIFICATIONS,
     skillCategories: DEFAULT_SKILL_CATEGORIES,
     socialLinks: DEFAULT_SOCIAL_LINKS,
+    experiences: DEFAULT_EXPERIENCES,
+    siteSettings: { ...DEFAULT_SITE_SETTINGS },
     profile: DEFAULT_PROFILE,
     resume: DEFAULT_RESUME,
     lastUpdated: new Date().toISOString(),
@@ -308,6 +345,16 @@ function normalizeStoreFields(parsed: any): { store: PortfolioStore; repaired: b
   if (!parsed.socialLinks || !Array.isArray(parsed.socialLinks) || parsed.socialLinks.length === 0) {
     parsed.socialLinks = DEFAULT_SOCIAL_LINKS;
     repaired = true;
+  }
+  if (!Array.isArray(parsed.experiences)) {
+    parsed.experiences = [];
+    repaired = true;
+  }
+  if (!parsed.siteSettings || typeof parsed.siteSettings !== 'object') {
+    parsed.siteSettings = { ...DEFAULT_SITE_SETTINGS };
+    repaired = true;
+  } else {
+    parsed.siteSettings = { ...DEFAULT_SITE_SETTINGS, ...parsed.siteSettings, id: 'main' };
   }
   if (!parsed.profile || !parsed.profile.name) {
     parsed.profile = DEFAULT_PROFILE;
@@ -368,6 +415,64 @@ const LEGACY_RESUME_IDS = ['1P2JhppV_rbaSUr1n4SApDIlYIkR03dpH', '1mQIj4WNOSE7aTS
 const ATTACHED_RESUME_URL = '/assets/aistudio/Mayur_HR_resume_44a21ff2.pdf';
 const FEATURED_PROJECTS_MIGRATION_KEY = 'featured_projects_v1_2026_11';
 const ATTACHED_RESUME_MIGRATION_KEY = 'attached_resume_mayur_hr_v1_2026_11_15';
+const PUBLICATION_DVC_MIGRATION_KEY = 'hbrp_publication_dvc_v1_2026_12';
+
+const DVC_PUBLICATION_CERT_ID = 'cert_pub_dvc_hbrp_2027';
+
+function buildDvcPublicationCertificate(order = 1): CertificateItem {
+  return {
+    id: DVC_PUBLICATION_CERT_ID,
+    title: 'Research Paper Publication – Digital Vision Companion',
+    issuer: 'HBRP Publication Pvt. Ltd.',
+    year: '2027',
+    category: 'Research Publication',
+    featured: true,
+    viewAchievement: true,
+    driveLink: '/assets/aistudio/hbrp_publication_822305c3.pdf',
+    thumbnailUrl: '/assets/aistudio/hbrp_publication_thumb.png',
+    github: 'https://github.com/bharath2957s/Digital-Vision-Companion.git',
+    links: [
+      {
+        id: 'dvc_link_doi',
+        headline: 'Published Paper (DOI)',
+        url: 'https://doi.org/10.5281/zenodo.24998721',
+      },
+      {
+        id: 'dvc_link_cert',
+        headline: 'Publication Certificate',
+        url: '/assets/aistudio/hbrp_publication_822305c3.pdf',
+      },
+      {
+        id: 'dvc_link_github',
+        headline: 'Source Code on GitHub',
+        url: 'https://github.com/bharath2957s/Digital-Vision-Companion.git',
+      },
+    ],
+    achievement: {
+      experience:
+        'Successfully published my mini-project research paper, Digital Vision Companion, in Recent Trends in Computer Graphics and Multimedia Technology. The project explores an AI-powered assistive vision system integrating object detection, text reading and audio guidance to support visually impaired individuals. This achievement represents my practical project development and research experience.',
+      eventPhotos: [],
+      github: 'https://github.com/bharath2957s/Digital-Vision-Companion.git',
+    },
+    publication: {
+      manuscriptTitle:
+        'Digital Vision Companion: A Browser-Based AI Assistive Vision System for Object Detection, Text Reading and Audio Guidance for Visually Impaired Users',
+      journal: 'Recent Trends in Computer Graphics and Multimedia Technology',
+      volume: '9',
+      issue: '01',
+      year: '2027',
+      publicationDate: '09/12/2026',
+      publisher: 'HBRP Publication Pvt. Ltd.',
+      eIssn: '3049-0804',
+      doi: 'https://doi.org/10.5281/zenodo.24998721',
+      signedBy: 'Poonam Barla, Publication Team',
+    },
+    status: 'published',
+    order,
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  };
+}
 
 function applyContentMigrationsInMemory(
   store: PortfolioStore,
@@ -376,12 +481,14 @@ function applyContentMigrationsInMemory(
   changedResume: boolean;
   changedQualifications: QualificationItem[];
   changedProjects: ProjectItem[];
+  changedCertificates: CertificateItem[];
   newlyAppliedKeys: string[];
 } {
   const nowIso = new Date().toISOString();
   let changedResume = false;
   const changedQualifications: QualificationItem[] = [];
   const changedProjects: ProjectItem[] = [];
+  const changedCertificates: CertificateItem[] = [];
   const newlyAppliedKeys: string[] = [];
 
   // 1. Update resume to the attached Mayur_HR_resume.pdf once (and replace any legacy Drive resume IDs)
@@ -522,11 +629,66 @@ function applyContentMigrationsInMemory(
     newlyAppliedKeys.push(FEATURED_PROJECTS_MIGRATION_KEY);
   }
 
-  if (changedResume || changedQualifications.length > 0 || changedProjects.length > 0) {
+  // 4. One-time seed for Digital Vision Companion HBRP research paper publication certificate
+  if (!appliedKeys.has(PUBLICATION_DVC_MIGRATION_KEY)) {
+    const alreadyExists = store.certificates.some(
+      (c) =>
+        c.id === DVC_PUBLICATION_CERT_ID ||
+        c.publication?.doi === 'https://doi.org/10.5281/zenodo.24998721' ||
+        (c.title || '').toLowerCase().includes('research paper publication') &&
+          (c.title || '').toLowerCase().includes('digital vision companion')
+    );
+    if (!alreadyExists) {
+      const pubCert = buildDvcPublicationCertificate(1);
+      // Shift existing order values up by 1 only if needed so publication sits neatly at top
+      store.certificates.forEach((c) => {
+        if (typeof c.order === 'number') c.order += 1;
+      });
+      store.certificates.unshift(pubCert);
+      changedCertificates.push(pubCert);
+    }
+    appliedKeys.add(PUBLICATION_DVC_MIGRATION_KEY);
+    newlyAppliedKeys.push(PUBLICATION_DVC_MIGRATION_KEY);
+  }
+
+  // Ensure existing local DVC publication PDF record has its rendered first-page thumbnail & default links
+  const dvcCert = store.certificates.find((c) => c.id === DVC_PUBLICATION_CERT_ID);
+  if (dvcCert) {
+    let dvcChanged = false;
+    if (
+      dvcCert.driveLink === '/assets/aistudio/hbrp_publication_822305c3.pdf' &&
+      !dvcCert.thumbnailUrl
+    ) {
+      dvcCert.thumbnailUrl = '/assets/aistudio/hbrp_publication_thumb.png';
+      dvcChanged = true;
+    }
+    if (!Array.isArray(dvcCert.links) || dvcCert.links.length === 0) {
+      const defaults = buildDvcPublicationCertificate(dvcCert.order || 1).links || [];
+      dvcCert.links = defaults;
+      dvcChanged = true;
+    }
+    if (dvcChanged) {
+      dvcCert.updatedAt = nowIso;
+      changedCertificates.push(dvcCert);
+    }
+  }
+
+  if (
+    changedResume ||
+    changedQualifications.length > 0 ||
+    changedProjects.length > 0 ||
+    changedCertificates.length > 0
+  ) {
     store.lastUpdated = nowIso;
   }
 
-  return { changedResume, changedQualifications, changedProjects, newlyAppliedKeys };
+  return {
+    changedResume,
+    changedQualifications,
+    changedProjects,
+    changedCertificates,
+    newlyAppliedKeys,
+  };
 }
 
 function loadLocalStoreFile(): PortfolioStore {
@@ -549,6 +711,7 @@ function loadLocalStoreFile(): PortfolioStore {
           migrated.changedResume ||
           migrated.changedQualifications.length > 0 ||
           migrated.changedProjects.length > 0 ||
+          migrated.changedCertificates.length > 0 ||
           migrated.newlyAppliedKeys.length > 0
         ) {
           (store as any).appliedMigrations = Array.from(appliedKeys);
@@ -562,7 +725,11 @@ function loadLocalStoreFile(): PortfolioStore {
   }
 
   const store = initializeDefaultStore();
-  (store as any).appliedMigrations = [FEATURED_PROJECTS_MIGRATION_KEY, ATTACHED_RESUME_MIGRATION_KEY];
+  (store as any).appliedMigrations = [
+    FEATURED_PROJECTS_MIGRATION_KEY,
+    ATTACHED_RESUME_MIGRATION_KEY,
+    PUBLICATION_DVC_MIGRATION_KEY,
+  ];
   writeLocalStoreFile(store);
   return store;
 }
@@ -607,6 +774,8 @@ export async function initStorage(): Promise<PortfolioStore> {
       qualificationsDocs,
       skillsDocs,
       socialLinksDocs,
+      experiencesDocs,
+      siteSettingsDoc,
       mediaDocs,
       messagesDocs,
       analyticsDocs,
@@ -623,6 +792,8 @@ export async function initStorage(): Promise<PortfolioStore> {
       readFirestoreCollection<QualificationItem>('qualifications'),
       readFirestoreCollection<SkillCategoryItem>('skills'),
       readFirestoreCollection<SocialLinkItem>('socialLinks'),
+      readFirestoreCollection<ExperienceItem>('experiences'),
+      readFirestoreDoc<SiteSettings>('site_settings', 'main'),
       readFirestoreCollection<MediaAssetRecord>('media_assets'),
       readFirestoreCollection<ContactMessage>('messages'),
       readFirestoreCollection<AnalyticsEvent>('analytics_events'),
@@ -637,6 +808,8 @@ export async function initStorage(): Promise<PortfolioStore> {
         qualificationsDocs.length > 0 ||
         skillsDocs.length > 0 ||
         socialLinksDocs.length > 0 ||
+        experiencesDocs.length > 0 ||
+        siteSettingsDoc ||
         mediaDocs.length > 0 ||
         messagesDocs.length > 0
     );
@@ -657,6 +830,10 @@ export async function initStorage(): Promise<PortfolioStore> {
           socialLinksDocs.length > 0
             ? socialLinksDocs.sort((a, b) => (a.order || 999) - (b.order || 999))
             : localSeed.socialLinks,
+        experiences: experiencesDocs.sort((a, b) => (a.order || 999) - (b.order || 999)),
+        siteSettings: siteSettingsDoc
+          ? { ...DEFAULT_SITE_SETTINGS, ...siteSettingsDoc, id: 'main' }
+          : localSeed.siteSettings || { ...DEFAULT_SITE_SETTINGS },
         profile: profileDoc ? { ...profileDoc, id: 'main' } : localSeed.profile,
         resume: resumeDoc ? { ...resumeDoc, id: 'main' } : localSeed.resume,
         mediaAssets: mediaDocs.sort(
@@ -686,6 +863,7 @@ export async function initStorage(): Promise<PortfolioStore> {
         migrated.changedResume ||
         migrated.changedQualifications.length > 0 ||
         migrated.changedProjects.length > 0 ||
+        migrated.changedCertificates.length > 0 ||
         migrated.newlyAppliedKeys.length > 0
       ) {
         const ops: Array<
@@ -700,6 +878,9 @@ export async function initStorage(): Promise<PortfolioStore> {
         }
         for (const p of migrated.changedProjects) {
           ops.push({ type: 'set', collection: 'projects', id: p.id, data: p });
+        }
+        for (const c of migrated.changedCertificates) {
+          ops.push({ type: 'set', collection: 'certificates', id: c.id, data: c });
         }
         ops.push({
           type: 'set',
@@ -720,7 +901,7 @@ export async function initStorage(): Promise<PortfolioStore> {
         });
         await commitFirestoreBatchOps(ops);
         console.log(
-          `[Store] Applied Cloud Firestore content updates (resume=${migrated.changedResume}, quals=${migrated.changedQualifications.length}, projects=${migrated.changedProjects.length}).`
+          `[Store] Applied Cloud Firestore content updates (resume=${migrated.changedResume}, quals=${migrated.changedQualifications.length}, projects=${migrated.changedProjects.length}, certs=${migrated.changedCertificates.length}).`
         );
       }
 
@@ -737,7 +918,11 @@ export async function initStorage(): Promise<PortfolioStore> {
     // Fresh Cloud Firestore instance: seed once from initial defaults/local seed
     await syncStoreToFirestoreInternal(localSeed, true);
     await upsertFirestoreDoc('system_config', 'content_migrations', {
-      keys: [FEATURED_PROJECTS_MIGRATION_KEY],
+      keys: [
+        FEATURED_PROJECTS_MIGRATION_KEY,
+        ATTACHED_RESUME_MIGRATION_KEY,
+        PUBLICATION_DVC_MIGRATION_KEY,
+      ],
       updatedAt: localSeed.lastUpdated,
     });
     _activeStore = localSeed;
@@ -763,6 +948,9 @@ async function syncStoreToFirestoreInternal(store: PortfolioStore, forceAll = fa
   if (forceAll) {
     ops.push({ type: 'set', collection: 'profile', id: 'main', data: { ...store.profile, id: 'main' } });
     ops.push({ type: 'set', collection: 'resume', id: 'main', data: { ...store.resume, id: 'main' } });
+    if (store.siteSettings) {
+      ops.push({ type: 'set', collection: 'site_settings', id: 'main', data: { ...store.siteSettings, id: 'main' } });
+    }
     for (const p of store.projects) {
       if (p.id) ops.push({ type: 'set', collection: 'projects', id: p.id, data: p });
     }
@@ -771,6 +959,9 @@ async function syncStoreToFirestoreInternal(store: PortfolioStore, forceAll = fa
     }
     for (const q of store.qualifications) {
       if (q.id) ops.push({ type: 'set', collection: 'qualifications', id: q.id, data: q });
+    }
+    for (const e of store.experiences || []) {
+      if (e.id) ops.push({ type: 'set', collection: 'experiences', id: e.id, data: e });
     }
     for (const s of store.skillCategories) {
       if (s.id) ops.push({ type: 'set', collection: 'skills', id: s.id, data: s });
@@ -799,12 +990,14 @@ async function syncStoreToFirestoreInternal(store: PortfolioStore, forceAll = fa
   }
 
   // Non-destructive sync: only fill missing collections/docs
-  const [profileDoc, resumeDoc, projDocs, certDocs, qualDocs, skillDocs, socialDocs] = await Promise.all([
+  const [profileDoc, resumeDoc, siteSettingsDoc, projDocs, certDocs, qualDocs, expDocs, skillDocs, socialDocs] = await Promise.all([
     readFirestoreDoc('profile', 'main'),
     readFirestoreDoc('resume', 'main'),
+    readFirestoreDoc('site_settings', 'main'),
     readFirestoreCollection('projects'),
     readFirestoreCollection('certificates'),
     readFirestoreCollection('qualifications'),
+    readFirestoreCollection('experiences'),
     readFirestoreCollection('skills'),
     readFirestoreCollection('socialLinks'),
   ]);
@@ -814,6 +1007,9 @@ async function syncStoreToFirestoreInternal(store: PortfolioStore, forceAll = fa
   }
   if (!resumeDoc && store.resume) {
     ops.push({ type: 'set', collection: 'resume', id: 'main', data: { ...store.resume, id: 'main' } });
+  }
+  if (!siteSettingsDoc && store.siteSettings) {
+    ops.push({ type: 'set', collection: 'site_settings', id: 'main', data: { ...store.siteSettings, id: 'main' } });
   }
   if (projDocs.length === 0) {
     for (const p of store.projects) {
@@ -828,6 +1024,11 @@ async function syncStoreToFirestoreInternal(store: PortfolioStore, forceAll = fa
   if (qualDocs.length === 0) {
     for (const q of store.qualifications) {
       if (q.id) ops.push({ type: 'set', collection: 'qualifications', id: q.id, data: q });
+    }
+  }
+  if (expDocs.length === 0) {
+    for (const e of store.experiences || []) {
+      if (e.id) ops.push({ type: 'set', collection: 'experiences', id: e.id, data: e });
     }
   }
   if (skillDocs.length === 0) {
@@ -900,6 +1101,7 @@ export async function persistCollectionItem(
     | 'qualifications'
     | 'skills'
     | 'socialLinks'
+    | 'experiences'
     | 'media_assets'
     | 'messages',
   docId: string,
@@ -933,6 +1135,7 @@ export async function removeCollectionItem(
     | 'qualifications'
     | 'skills'
     | 'socialLinks'
+    | 'experiences'
     | 'media_assets'
     | 'messages',
   docId: string
@@ -1001,6 +1204,35 @@ export async function persistResumeInStore(resume: ResumeData): Promise<void> {
     ]);
   }
   store.resume = cleanResume;
+  store.lastUpdated = nextUpdated;
+  _activeStore = store;
+  writeLocalStoreFile(store);
+}
+
+export async function persistSiteSettingsInStore(settings: SiteSettings): Promise<void> {
+  const store = loadStore();
+  const nextUpdated = new Date().toISOString();
+  const cleanSettings: SiteSettings = {
+    ...DEFAULT_SITE_SETTINGS,
+    ...settings,
+    id: 'main',
+    updatedAt: nextUpdated,
+  };
+  if (isFirestoreAdminReady()) {
+    await commitFirestoreBatchOps([
+      { type: 'set', collection: 'site_settings', id: 'main', data: cleanSettings },
+      {
+        type: 'set',
+        collection: 'system_config',
+        id: 'portfolio_meta',
+        data: {
+          lastUpdated: nextUpdated,
+          ...(typeof store.analyticsResetAt === 'number' ? { analyticsResetAt: store.analyticsResetAt } : {}),
+        },
+      },
+    ]);
+  }
+  store.siteSettings = cleanSettings;
   store.lastUpdated = nextUpdated;
   _activeStore = store;
   writeLocalStoreFile(store);

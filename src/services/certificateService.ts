@@ -56,20 +56,34 @@ export function isHackathonCertificate(cert: Certificate): boolean {
 }
 
 /**
+ * Checks if a certificate represents a research paper publication.
+ */
+export function isPublicationCertificate(cert: Certificate): boolean {
+  if (cert.publication && (cert.publication.journal || cert.publication.doi || cert.publication.manuscriptTitle)) {
+    return true;
+  }
+  const text = `${cert.category || ''} ${cert.title || ''}`.toLowerCase();
+  return text.includes('research publication') || text.includes('research paper publication');
+}
+
+/**
  * Sorts certificates strictly by user priority requirements:
- * 1. Hackathon achievement certificates first (viewAchievement: true and hackathon-related).
- * 2. Other certificates with viewAchievement: true immediately after hackathons.
+ * 1. Research publications and hackathon achievement certificates first (viewAchievement: true).
+ * 2. Other certificates with viewAchievement: true immediately after.
  * 3. Certificates with viewAchievement: false or without achievement section appear last.
  * Featured status does not override this priority.
  */
 export function sortCertificatesByPriority(certs: Certificate[]): Certificate[] {
+  const tier0: Certificate[] = []; // Research publication achievements
   const tier1: Certificate[] = []; // Hackathon achievement certificates
   const tier2: Certificate[] = []; // Other certificates with viewAchievement: true
   const tier3: Certificate[] = []; // Certificates with viewAchievement: false or without achievement
 
   certs.forEach((cert) => {
     if (cert.viewAchievement === true) {
-      if (isHackathonCertificate(cert)) {
+      if (isPublicationCertificate(cert)) {
+        tier0.push(cert);
+      } else if (isHackathonCertificate(cert)) {
         tier1.push(cert);
       } else {
         tier2.push(cert);
@@ -79,7 +93,7 @@ export function sortCertificatesByPriority(certs: Certificate[]): Certificate[] 
     }
   });
 
-  return [...tier1, ...tier2, ...tier3];
+  return [...tier0, ...tier1, ...tier2, ...tier3];
 }
 
 /**

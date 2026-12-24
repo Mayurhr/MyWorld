@@ -1,7 +1,16 @@
 import React, { useState, useEffect } from 'react';
 import { Certificate } from '../types';
 import { DriveImage } from './DriveImage';
-import { getCertificateBadgeLabel, getGoogleDriveImageUrl, isPdfCertificate } from '../utils/drive';
+import {
+  getGoogleDriveImageUrl,
+  isPdfCertificate,
+} from '../utils/drive';
+import {
+  getLinkIconClass,
+  isVideoLinkUrl,
+  resolveCertificateLinks,
+} from '../utils/links';
+import { isPublicationCertificate } from '../services/certificateService';
 
 interface AchievementDetailModalProps {
   isOpen: boolean;
@@ -46,21 +55,81 @@ export const AchievementDetailModal: React.FC<AchievementDetailModalProps> = ({
   if (!isOpen || !certificate) return null;
 
   const achievement = certificate.achievement || {};
-  const isFeatured = certificate.featured === true;
+  const publication = certificate.publication;
+  const isPub = isPublicationCertificate(certificate);
   const experienceText = achievement.experience || '';
   const hasExperience = Boolean(experienceText.trim().length > 0);
 
-  const eventPhotos = Array.isArray(achievement.eventPhotos) ? achievement.eventPhotos.filter(Boolean) : [];
+  const eventPhotos = Array.isArray(achievement.eventPhotos)
+    ? achievement.eventPhotos.filter(Boolean)
+    : [];
   const hasEventPhotos = eventPhotos.length > 0;
+
+  const resolvedLinks = resolveCertificateLinks(certificate, isPub);
+
+  const hasPublicationMeta = Boolean(
+    publication &&
+      (publication.manuscriptTitle ||
+        publication.journal ||
+        publication.volume ||
+        publication.issue ||
+        publication.publicationDate ||
+        publication.publisher ||
+        publication.eIssn ||
+        publication.doi)
+  );
+
+  // Build consistent "Achievement Details" key-value rows using ONLY existing fields
+  const detailItems: Array<{ label: string; value: string; wide?: boolean; href?: string }> = [];
+  if (hasPublicationMeta && publication) {
+    if (publication.journal) {
+      detailItems.push({ label: 'Journal', value: publication.journal, wide: true });
+    }
+    if (publication.volume) {
+      detailItems.push({ label: 'Volume', value: publication.volume });
+    }
+    if (publication.issue) {
+      detailItems.push({ label: 'Issue', value: publication.issue });
+    }
+    if (publication.year || certificate.year) {
+      detailItems.push({ label: 'Year', value: publication.year || certificate.year });
+    }
+    if (publication.publicationDate) {
+      detailItems.push({ label: 'Certificate Date', value: publication.publicationDate });
+    }
+    if (publication.publisher) {
+      detailItems.push({ label: 'Publisher', value: publication.publisher });
+    }
+    if (publication.eIssn) {
+      detailItems.push({ label: 'e-ISSN', value: publication.eIssn });
+    }
+    if (publication.doi && /^https?:\/\//i.test(publication.doi.trim())) {
+      detailItems.push({
+        label: 'DOI',
+        value: publication.doi.trim(),
+        href: publication.doi.trim(),
+        wide: true,
+      });
+    }
+  } else {
+    if (certificate.issuer) {
+      detailItems.push({ label: 'Organization', value: certificate.issuer });
+    }
+    if (certificate.year) {
+      detailItems.push({ label: 'Year / Date', value: certificate.year });
+    }
+    if (certificate.category) {
+      detailItems.push({ label: 'Category', value: certificate.category });
+    }
+  }
 
   // Build full gallery: certificate main image first, followed by all event photos
   const allMediaItems: string[] = [
-    getGoogleDriveImageUrl(certificate.driveLink, 2000),
+    certificate.thumbnailUrl || getGoogleDriveImageUrl(certificate.driveLink, 2000),
     ...eventPhotos.map((p) => getGoogleDriveImageUrl(p, 2000)),
   ];
 
   const renderExperienceHTML = (text: string) => {
-    // Split by **text** to render bold highlight spans safely preserving all text
     const parts = text.split(/(\*\*.*?\*\*)/g);
     return parts.map((part, index) => {
       if (part.startsWith('**') && part.endsWith('**')) {
@@ -75,6 +144,14 @@ export const AchievementDetailModal: React.FC<AchievementDetailModalProps> = ({
   };
 
   const marqueeDuration = Math.max(eventPhotos.length * 6, 18);
+
+  const handleOpenPreview = () => {
+    if (isPdfCertificate(certificate.driveLink) && onOpenPdf) {
+      onOpenPdf(certificate);
+    } else {
+      onOpenQuickOverlay(allMediaItems, 0);
+    }
+  };
 
   return (
     <div
@@ -104,7 +181,6 @@ export const AchievementDetailModal: React.FC<AchievementDetailModalProps> = ({
               className={`achievement-cert-frame ${spotlightPhoto ? 'is-photo-preview-active' : ''}`}
               id="achievementCertFrame"
             >
-              {/* Spotlight overlay for hovered event photo */}
               <div
                 className={`achievement-gallery-spotlight ${spotlightPhoto ? 'is-visible' : ''}`}
                 aria-hidden={!spotlightPhoto}
@@ -121,20 +197,16 @@ export const AchievementDetailModal: React.FC<AchievementDetailModalProps> = ({
                 </div>
               </div>
 
-              {/* Certificate image with Drive loader */}
               <DriveImage
                 driveUrl={certificate.driveLink}
+                thumbnailUrl={certificate.thumbnailUrl}
                 alt={certificate.title}
                 className="achievement-cert-img"
                 wrapperClassName="achievement-cert-img-wrapper"
                 size={1600}
-                onClick={() => {
-                  if (isPdfCertificate(certificate.driveLink) && onOpenPdf) {
-                    onOpenPdf(certificate);
-                  } else {
-                    onOpenQuickOverlay(allMediaItems, 0);
-                  }
-                }}
+                isPublication={isPub}
+                fitMode={isPub || isPdfCertificate(certificate.driveLink) ? 'contain' : 'contain'}
+                onClick={handleOpenPreview}
               />
 
               <button
@@ -142,34 +214,31 @@ export const AchievementDetailModal: React.FC<AchievementDetailModalProps> = ({
                 className="achievement-enlarge-btn"
                 aria-label={
                   isPdfCertificate(certificate.driveLink)
-                    ? `Open PDF Document for ${certificate.title}`
+                    ? `Open document preview for ${certificate.title}`
                     : `Expand ${certificate.title}`
                 }
                 onClick={(e) => {
                   e.stopPropagation();
-                  if (isPdfCertificate(certificate.driveLink) && onOpenPdf) {
-                    onOpenPdf(certificate);
-                  } else {
-                    onOpenQuickOverlay(allMediaItems, 0);
-                  }
+                  handleOpenPreview();
                 }}
               >
                 <i
                   className={
                     isPdfCertificate(certificate.driveLink)
-                      ? 'fas fa-file-pdf'
+                      ? 'fas fa-search-plus'
                       : 'fas fa-expand'
                   }
                 ></i>
               </button>
             </div>
 
-            {/* Event Photos Section */}
+            {/* Event Photos Section (only shown when photos exist) */}
             {hasEventPhotos && (
               <div className="achievement-section achievement-gallery-section">
                 <div className="achievement-section-header">
                   <h3 className="achievement-section-title">
-                    Event Moments <span className="achievement-photo-count">({eventPhotos.length})</span>
+                    Event Moments{' '}
+                    <span className="achievement-photo-count">({eventPhotos.length})</span>
                   </h3>
                 </div>
 
@@ -180,7 +249,6 @@ export const AchievementDetailModal: React.FC<AchievementDetailModalProps> = ({
                     className="achievement-gallery-track"
                     style={{ animationDuration: `${marqueeDuration}s` }}
                   >
-                    {/* First pass */}
                     {eventPhotos.map((photoUrl, i) => {
                       const fullPhotoUrl = getGoogleDriveImageUrl(photoUrl, 1600);
                       return (
@@ -212,7 +280,6 @@ export const AchievementDetailModal: React.FC<AchievementDetailModalProps> = ({
                       );
                     })}
 
-                    {/* Duplicate pass for seamless marquee looping */}
                     {eventPhotos.map((photoUrl, i) => {
                       const fullPhotoUrl = getGoogleDriveImageUrl(photoUrl, 1600);
                       return (
@@ -246,14 +313,9 @@ export const AchievementDetailModal: React.FC<AchievementDetailModalProps> = ({
             )}
           </div>
 
-          {/* Info column */}
+          {/* Info column — consistent structure across ALL certificates & achievements */}
           <div className="achievement-info">
             <div className="achievement-heading">
-              {Boolean(certificate.category) && (
-                <span className="achievement-kicker">
-                  {getCertificateBadgeLabel(certificate.category)}
-                </span>
-              )}
               <h2 className="achievement-title">{certificate.title}</h2>
               <div className="achievement-meta">
                 {certificate.issuer && <span>{certificate.issuer}</span>}
@@ -272,15 +334,88 @@ export const AchievementDetailModal: React.FC<AchievementDetailModalProps> = ({
               </div>
             </div>
 
-            {hasExperience && (
-              <div className="achievement-section">
-                <h3 className="achievement-section-title">My Experience</h3>
-                <p className="achievement-text">
-                  {renderExperienceHTML(experienceText)}
-                </p>
+            {/* 1. Achievement Details (dynamically generated from existing fields only) */}
+            {(detailItems.length > 0 || publication?.manuscriptTitle) && (
+              <div className="achievement-section publication-details-card">
+                <h3 className="achievement-section-title">
+                  <i className={isPub ? 'fas fa-book-open' : 'fas fa-info-circle'} aria-hidden="true"></i>{' '}
+                  Achievement Details
+                </h3>
+                {publication?.manuscriptTitle && (
+                  <p className="publication-manuscript-title">
+                    {publication.manuscriptTitle}
+                  </p>
+                )}
+                <div className="publication-meta-grid">
+                  {detailItems.map((item) => (
+                    <div
+                      key={item.label}
+                      className={`publication-meta-item ${item.wide ? 'publication-meta-wide' : ''}`}
+                    >
+                      <span className="pub-meta-label">{item.label}</span>
+                      {item.href ? (
+                        <a
+                          href={item.href}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="pub-meta-link"
+                        >
+                          {item.value}
+                        </a>
+                      ) : (
+                        <span className="pub-meta-value">{item.value}</span>
+                      )}
+                    </div>
+                  ))}
+                </div>
               </div>
             )}
 
+            {/* 2. About This Achievement */}
+            {hasExperience && (
+              <div className="achievement-section">
+                <h3 className="achievement-section-title">About This Achievement</h3>
+                <p className="achievement-text">{renderExperienceHTML(experienceText)}</p>
+              </div>
+            )}
+
+            {/* 3. Links & Documents (flexible custom links + backward-compatible legacy fields) */}
+            {resolvedLinks.length > 0 && (
+              <div className="achievement-section">
+                <h3 className="achievement-section-title">Links &amp; Documents</h3>
+                <div className="achievement-action-links">
+                  {resolvedLinks.map((link, idx) => {
+                    const iconClass = getLinkIconClass(link);
+                    const isVideo = isVideoLinkUrl(link.url) || link.id === 'legacy_demo';
+                    if (isVideo) {
+                      return (
+                        <button
+                          key={link.id || idx}
+                          type="button"
+                          className={`achievement-link-btn ${idx === 0 ? 'is-primary' : ''}`}
+                          onClick={() => onOpenDemoVideo(link.url, `${certificate.title} – ${link.headline}`)}
+                        >
+                          <i className={iconClass} aria-hidden="true"></i>
+                          <span>{link.headline}</span>
+                        </button>
+                      );
+                    }
+                    return (
+                      <a
+                        key={link.id || idx}
+                        href={link.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className={`achievement-link-btn ${idx === 0 ? 'is-primary' : idx === 1 ? 'is-secondary' : ''}`}
+                      >
+                        <i className={iconClass} aria-hidden="true"></i>
+                        <span>{link.headline}</span>
+                      </a>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
         </div>
       </div>

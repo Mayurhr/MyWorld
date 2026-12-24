@@ -5,9 +5,8 @@ import {
   deleteProject,
   ProjectItem,
 } from '../../services/portfolioService';
-import { GoogleDrivePickerModal } from '../../components/admin/GoogleDrivePickerModal';
-import { DeviceMediaUploader } from '../../components/admin/DeviceMediaUploader';
-import { publishMediaAssetByPublicId } from '../../services/mediaStorageService';
+import { DynamicLinksEditor } from '../../components/admin/DynamicLinksEditor';
+import { getEditableProjectLinks, sanitizeLinkUrl } from '../../utils/links';
 
 export const AdminProjects: React.FC = () => {
   const [projects, setProjects] = useState<ProjectItem[]>([]);
@@ -17,8 +16,8 @@ export const AdminProjects: React.FC = () => {
   // Modal form states
   const [isFormOpen, setIsFormOpen] = useState<boolean>(false);
   const [editingProject, setEditingProject] = useState<Partial<ProjectItem> | null>(null);
+  const [originalImageUrl, setOriginalImageUrl] = useState<string>('');
   const [techInput, setTechInput] = useState<string>('');
-  const [isDrivePickerOpen, setIsDrivePickerOpen] = useState<boolean>(false);
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
@@ -50,18 +49,26 @@ export const AdminProjects: React.FC = () => {
       github: '',
       demo: '',
       videoDemo: '',
+      links: [],
       image: '',
       featured: false,
       status: 'published',
       order: projects.length + 1,
     });
+    setOriginalImageUrl('');
     setTechInput('');
+    setActionError(null);
     setIsFormOpen(true);
   };
 
   const handleOpenEdit = (project: ProjectItem) => {
-    setEditingProject({ ...project });
+    setEditingProject({
+      ...project,
+      links: getEditableProjectLinks(project),
+    });
+    setOriginalImageUrl(project.image || '');
     setTechInput('');
+    setActionError(null);
     setIsFormOpen(true);
   };
 
@@ -72,14 +79,46 @@ export const AdminProjects: React.FC = () => {
       return;
     }
 
+    const rawLinks = editingProject.links || [];
+    const cleanedLinks = [];
+    for (const item of rawLinks) {
+      const headline = (item.headline || '').trim();
+      const rawUrl = (item.url || '').trim();
+      if (!headline && !rawUrl) continue;
+      if (!headline || !rawUrl) {
+        setActionError('Each project link needs both a Link Headline and a URL.');
+        return;
+      }
+      const safeUrl = sanitizeLinkUrl(rawUrl);
+      if (!safeUrl) {
+        setActionError(`Invalid URL for "${headline}". Use https://, http://, or a relative / path.`);
+        return;
+      }
+      cleanedLinks.push({
+        id: item.id || `link_${Date.now().toString(36)}_${cleanedLinks.length}`,
+        headline,
+        url: safeUrl,
+      });
+    }
+
+    const imageTrimmed = (editingProject.image || '').trim();
+    const imageUnchanged = imageTrimmed === originalImageUrl.trim();
+
     try {
       setActionError(null);
       setIsSaving(true);
-      await saveProject(editingProject);
-      const activePubId = editingProject.publicId || editingProject.storagePath;
-      if (editingProject.status === 'published' && activePubId) {
-        await publishMediaAssetByPublicId(activePubId);
-      }
+      await saveProject({
+        ...editingProject,
+        image: imageTrimmed,
+        publicId: imageUnchanged ? editingProject.publicId : undefined,
+        cloudinaryResourceType: imageUnchanged ? editingProject.cloudinaryResourceType : undefined,
+        storagePath: imageUnchanged ? editingProject.storagePath : undefined,
+        links: cleanedLinks,
+        // Clear legacy fixed fields so removed links do not reappear from fallbacks
+        github: '',
+        demo: '',
+        videoDemo: '',
+      });
       setIsFormOpen(false);
       setEditingProject(null);
       await loadAllProjects();
@@ -559,63 +598,11 @@ export const AdminProjects: React.FC = () => {
                 />
               </div>
 
-              {/* Direct Device Upload for Project Image */}
-              <DeviceMediaUploader
-                category="Projects"
-                acceptKind="image"
-                currentUrl={editingProject.image}
-                currentPublicId={editingProject.publicId || editingProject.storagePath}
-                currentResourceType={editingProject.cloudinaryResourceType}
-                defaultPublishImmediately={true}
-                label="Upload Project Screenshot from Laptop / Phone"
-                helperText="Uploads persistently to Cloudinary. Existing Google Drive or local images remain supported."
-                onUploaded={(asset) => {
-                  setEditingProject({
-                    ...editingProject,
-                    image: asset.downloadUrl,
-                    publicId: asset.publicId,
-                    cloudinaryResourceType: asset.cloudinaryResourceType,
-                    storagePath: asset.publicId,
-                  });
-                }}
-                onDeleted={() => {
-                  setEditingProject({
-                    ...editingProject,
-                    image: '',
-                    publicId: undefined,
-                    cloudinaryResourceType: undefined,
-                    storagePath: undefined,
-                  });
-                }}
-              />
-
-              {/* Thumbnail URL with legacy Google Drive picker */}
+              {/* Project Image / Thumbnail URL with Live Preview */}
               <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-                  <label style={{ fontSize: '0.82rem', fontWeight: 500, color: '#d4d4d8' }}>
-                    Thumbnail Image URL (Cloudinary / Google Drive / Path)
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => setIsDrivePickerOpen(true)}
-                    style={{
-                      padding: '4px 10px',
-                      backgroundColor: '#121214',
-                      border: '1px solid #3f3f46',
-                      color: '#a1a1aa',
-                      borderRadius: '6px',
-                      fontSize: '0.75rem',
-                      fontWeight: 500,
-                      cursor: 'pointer',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '4px',
-                    }}
-                  >
-                    <i className="fab fa-google-drive"></i>
-                    <span>Legacy Drive Picker</span>
-                  </button>
-                </div>
+                <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 500, color: '#d4d4d8', marginBottom: '6px' }}>
+                  Project Image / Thumbnail URL
+                </label>
                 <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
                   {editingProject.image && (
                     <img
@@ -623,9 +610,9 @@ export const AdminProjects: React.FC = () => {
                       alt="Project thumbnail preview"
                       referrerPolicy="no-referrer"
                       style={{
-                        width: '54px',
-                        height: '42px',
-                        borderRadius: '6px',
+                        width: '72px',
+                        height: '52px',
+                        borderRadius: '8px',
                         objectFit: 'cover',
                         border: '1px solid #3f3f46',
                         backgroundColor: '#121214',
@@ -637,7 +624,7 @@ export const AdminProjects: React.FC = () => {
                     type="text"
                     value={editingProject.image || ''}
                     onChange={(e) => setEditingProject({ ...editingProject, image: e.target.value })}
-                    placeholder="https://res.cloudinary.com/... or /assest/projects/..."
+                    placeholder="https://... or /assets/projects/..."
                     style={{
                       flex: 1,
                       padding: '10px 14px',
@@ -651,50 +638,16 @@ export const AdminProjects: React.FC = () => {
                 </div>
               </div>
 
-              {/* Links */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 500, color: '#d4d4d8', marginBottom: '6px' }}>
-                    GitHub Repository URL
-                  </label>
-                  <input
-                    type="url"
-                    value={editingProject.github || ''}
-                    onChange={(e) => setEditingProject({ ...editingProject, github: e.target.value })}
-                    placeholder="https://github.com/Mayurhr/..."
-                    style={{
-                      width: '100%',
-                      padding: '10px 14px',
-                      backgroundColor: '#121214',
-                      border: '1px solid #3f3f46',
-                      borderRadius: '8px',
-                      color: '#fff',
-                      outline: 'none',
-                    }}
-                  />
-                </div>
-
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 500, color: '#d4d4d8', marginBottom: '6px' }}>
-                    Live Demo URL
-                  </label>
-                  <input
-                    type="url"
-                    value={editingProject.demo || ''}
-                    onChange={(e) => setEditingProject({ ...editingProject, demo: e.target.value })}
-                    placeholder="https://..."
-                    style={{
-                      width: '100%',
-                      padding: '10px 14px',
-                      backgroundColor: '#121214',
-                      border: '1px solid #3f3f46',
-                      borderRadius: '8px',
-                      color: '#fff',
-                      outline: 'none',
-                    }}
-                  />
-                </div>
-              </div>
+              {/* Flexible Project Links */}
+              <DynamicLinksEditor
+                title="Project Links"
+                description="Add GitHub repo, live demo, video walkthrough, documentation, or any custom link."
+                links={editingProject.links || []}
+                onChange={(nextLinks) => setEditingProject({ ...editingProject, links: nextLinks })}
+                addButtonLabel="Add Another Link"
+                headlinePlaceholder="e.g. Live Demo, GitHub Repository, Demo Video"
+                urlPlaceholder="https://..."
+              />
 
               {/* Tech Stack Tags */}
               <div>
@@ -893,25 +846,6 @@ export const AdminProjects: React.FC = () => {
           </div>
         </div>
       )}
-
-      {/* Legacy Google Drive Picker Modal */}
-      <GoogleDrivePickerModal
-        isOpen={isDrivePickerOpen}
-        onClose={() => setIsDrivePickerOpen(false)}
-        filterMime="image"
-        title="Select Project Thumbnail from Google Drive"
-        onSelectFile={(file) => {
-          if (editingProject) {
-            setEditingProject({
-              ...editingProject,
-              image: file.url,
-              publicId: undefined,
-              cloudinaryResourceType: undefined,
-              storagePath: undefined,
-            });
-          }
-        }}
-      />
     </div>
   );
 };

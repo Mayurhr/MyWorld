@@ -17,10 +17,14 @@ import {
   DEFAULT_QUALIFICATIONS,
   DEFAULT_SKILL_CATEGORIES,
   DEFAULT_SOCIAL_LINKS,
+  DEFAULT_EXPERIENCES,
+  DEFAULT_SITE_SETTINGS,
   QualificationItem,
   SkillCategoryItem,
   SkillItem,
   SocialLinkItem,
+  ExperienceItem,
+  SiteSettings,
 } from '../data/portfolioDefaults';
 import {
   auth,
@@ -35,7 +39,39 @@ export type {
   SkillCategoryItem,
   SkillItem,
   SocialLinkItem,
+  ExperienceItem,
+  SiteSettings,
 };
+
+export { DEFAULT_SITE_SETTINGS };
+
+export const PORTFOLIO_UPDATED_EVENT = 'portfolio-data-updated';
+
+export function dispatchPortfolioUpdated(scope = 'all'): void {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(
+      new CustomEvent(PORTFOLIO_UPDATED_EVENT, {
+        detail: { scope, at: Date.now() },
+      })
+    );
+  }
+}
+
+export function isFirestoreCloudConnected(): boolean {
+  return isFirebaseAuthorizedAdmin(auth.currentUser);
+}
+
+export function getPersistenceSummary(): {
+  cloudConnected: boolean;
+  email: string | null;
+} {
+  const user = auth.currentUser;
+  const connected = isFirebaseAuthorizedAdmin(user);
+  return {
+    cloudConnected: connected,
+    email: connected ? user?.email || null : null,
+  };
+}
 
 export interface ProjectItem extends Project {
   id: string;
@@ -163,7 +199,13 @@ function canWriteFirestoreAsAdmin(): boolean {
  * before single-item admin edits are written, preventing partial-collection shadowing.
  */
 async function ensureCollectionSeededInFirestore(
-  collectionName: 'projects' | 'certificates' | 'qualifications' | 'skills' | 'socialLinks'
+  collectionName:
+    | 'projects'
+    | 'certificates'
+    | 'qualifications'
+    | 'skills'
+    | 'socialLinks'
+    | 'experiences'
 ): Promise<void> {
   if (!canWriteFirestoreAsAdmin()) return;
 
@@ -177,6 +219,7 @@ async function ensureCollectionSeededInFirestore(
       qualifications: '/api/admin/qualifications',
       skills: '/api/admin/skills',
       socialLinks: '/api/admin/social-links',
+      experiences: '/api/admin/experiences',
     };
 
     const res = await fetch(endpointMap[collectionName], {
@@ -220,17 +263,21 @@ function shouldPreferApiList<T extends { updatedAt?: string; createdAt?: string 
   apiList: T[],
   apiResOk = false
 ): boolean {
-  if (apiList.length === 0) {
-    return apiResOk && !canWriteFirestoreAsAdmin();
+  if (apiList.length === 0 && fsList.length === 0) {
+    return apiResOk;
   }
-  if (fsList.length === 0) return true;
+  if (fsList.length === 0 && apiList.length > 0) {
+    return true;
+  }
+  if (apiList.length === 0 && fsList.length > 0) {
+    // Never let an empty/ephemeral server fallback hide populated Firestore records
+    return false;
+  }
   const fsMax = getMaxUpdatedTime(fsList);
   const apiMax = getMaxUpdatedTime(apiList);
   if (apiMax > fsMax) return true;
-  if (!canWriteFirestoreAsAdmin() && fsList.length !== apiList.length && apiMax >= fsMax) {
-    return true;
-  }
-  return false;
+  if (fsMax > apiMax) return false;
+  return apiList.length > fsList.length;
 }
 
 export interface StorageStatus {
@@ -359,6 +406,7 @@ export async function saveProject(project: Partial<ProjectItem>): Promise<string
     }
   }
 
+  dispatchPortfolioUpdated('projects');
   return id;
 }
 
@@ -382,6 +430,7 @@ export async function deleteProject(projectId: string): Promise<void> {
       handleFirestoreError(err, OperationType.DELETE, `projects/${projectId}`);
     }
   }
+  dispatchPortfolioUpdated('projects');
 }
 
 // ==========================================
@@ -485,6 +534,7 @@ export async function saveCertificate(cert: Partial<CertificateItem>): Promise<s
     }
   }
 
+  dispatchPortfolioUpdated('certificates');
   return id;
 }
 
@@ -508,6 +558,7 @@ export async function deleteCertificate(certId: string): Promise<void> {
       handleFirestoreError(err, OperationType.DELETE, `certificates/${certId}`);
     }
   }
+  dispatchPortfolioUpdated('certificates');
 }
 
 // ==========================================
@@ -604,6 +655,7 @@ export async function saveQualification(qualification: Partial<QualificationItem
     }
   }
 
+  dispatchPortfolioUpdated('qualifications');
   return saved;
 }
 
@@ -627,6 +679,7 @@ export async function deleteQualification(id: string): Promise<void> {
       handleFirestoreError(err, OperationType.DELETE, `qualifications/${id}`);
     }
   }
+  dispatchPortfolioUpdated('qualifications');
 }
 
 // ==========================================
@@ -723,6 +776,7 @@ export async function saveSkillCategory(category: Partial<SkillCategoryItem>): P
     }
   }
 
+  dispatchPortfolioUpdated('skills');
   return saved;
 }
 
@@ -746,6 +800,7 @@ export async function deleteSkillCategory(id: string): Promise<void> {
       handleFirestoreError(err, OperationType.DELETE, `skills/${id}`);
     }
   }
+  dispatchPortfolioUpdated('skills');
 }
 
 export async function saveSkill(categoryId: string, skill: Partial<SkillItem>): Promise<SkillItem> {
@@ -771,6 +826,7 @@ export async function saveSkill(categoryId: string, skill: Partial<SkillItem>): 
     }
   }
 
+  dispatchPortfolioUpdated('skills');
   return data.skill;
 }
 
@@ -805,6 +861,7 @@ export async function deleteSkill(categoryId: string, skillId: string): Promise<
       handleFirestoreError(err, OperationType.WRITE, `skills/${categoryId}`);
     }
   }
+  dispatchPortfolioUpdated('skills');
 }
 
 export async function saveAllSkillCategories(categories: SkillCategoryItem[]): Promise<void> {
@@ -833,6 +890,7 @@ export async function saveAllSkillCategories(categories: SkillCategoryItem[]): P
       handleFirestoreError(err, OperationType.WRITE, 'skills');
     }
   }
+  dispatchPortfolioUpdated('skills');
 }
 
 // ==========================================
@@ -929,6 +987,7 @@ export async function saveSocialLink(link: Partial<SocialLinkItem>): Promise<Soc
     }
   }
 
+  dispatchPortfolioUpdated('socialLinks');
   return saved;
 }
 
@@ -952,6 +1011,7 @@ export async function deleteSocialLink(id: string): Promise<void> {
       handleFirestoreError(err, OperationType.DELETE, `socialLinks/${id}`);
     }
   }
+  dispatchPortfolioUpdated('socialLinks');
 }
 
 // ==========================================
@@ -1031,6 +1091,7 @@ export async function saveProfile(profile: Partial<ProfileData>): Promise<Profil
     }
   }
 
+  dispatchPortfolioUpdated('profile');
   return savedProfile;
 }
 
@@ -1107,15 +1168,225 @@ export async function saveResume(resume: Partial<ResumeData>): Promise<ResumeDat
     }
   }
 
+  dispatchPortfolioUpdated('resume');
   return savedResume;
 }
 
+// ==========================================
+// Experience API
+// ==========================================
+
+export async function getExperiences(includeDrafts = false): Promise<ExperienceItem[]> {
+  let fsList: ExperienceItem[] = [];
+  let apiList: ExperienceItem[] = [];
+  let apiResOk = false;
+
+  await Promise.all([
+    (async () => {
+      try {
+        const isAdminReader = includeDrafts && canWriteFirestoreAsAdmin();
+        const q = isAdminReader
+          ? collection(db, 'experiences')
+          : query(collection(db, 'experiences'), where('status', '==', 'published'));
+        const snap = await getDocs(q);
+        if (!snap.empty) {
+          fsList = snap.docs
+            .map((d) => ({
+              id: d.id,
+              ...(d.data() as Omit<ExperienceItem, 'id'>),
+            }))
+            .sort((a, b) => (a.order || 999) - (b.order || 999));
+        }
+      } catch (err) {
+        if (includeDrafts && canWriteFirestoreAsAdmin()) {
+          console.warn('[getExperiences] Firestore read fallback to API:', err);
+        }
+      }
+    })(),
+    (async () => {
+      try {
+        const url = includeDrafts ? '/api/admin/experiences' : '/api/public/experiences';
+        const res = await fetch(url, {
+          headers: includeDrafts ? getAuthHeaders() : {},
+          credentials: 'include',
+          cache: 'no-store',
+        });
+        if (res.ok) {
+          apiResOk = true;
+          const data = await res.json();
+          if (Array.isArray(data)) {
+            apiList = data;
+          }
+        }
+      } catch (err) {
+        console.warn('[getExperiences] API fetch failed:', err);
+      }
+    })(),
+  ]);
+
+  if (shouldPreferApiList(fsList, apiList, apiResOk)) {
+    return apiList;
+  }
+  if (fsList.length > 0) return fsList;
+  if (apiList.length > 0) return apiList;
+  return DEFAULT_EXPERIENCES;
+}
+
+export async function saveExperience(exp: Partial<ExperienceItem>): Promise<ExperienceItem> {
+  const res = await fetch('/api/admin/experiences', {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    credentials: 'include',
+    body: JSON.stringify(exp),
+  });
+
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ error: 'Failed to save experience' }));
+    throw new Error(err.error || 'Failed to save experience');
+  }
+
+  const data = await res.json();
+  const saved: ExperienceItem = data.experience;
+
+  if (canWriteFirestoreAsAdmin() && saved?.id) {
+    await ensureCollectionSeededInFirestore('experiences');
+    try {
+      await setDoc(doc(db, 'experiences', saved.id), stripUndefinedDeep(saved));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `experiences/${saved.id}`);
+    }
+  }
+
+  dispatchPortfolioUpdated('experiences');
+  return saved;
+}
+
+export async function deleteExperience(id: string): Promise<void> {
+  const res = await fetch(`/api/admin/experiences/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    headers: getAuthHeaders(),
+    credentials: 'include',
+  });
+
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ error: 'Failed to delete experience' }));
+    throw new Error(err.error || 'Failed to delete experience');
+  }
+
+  if (canWriteFirestoreAsAdmin() && id) {
+    await ensureCollectionSeededInFirestore('experiences');
+    try {
+      await deleteDoc(doc(db, 'experiences', id));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `experiences/${id}`);
+    }
+  }
+
+  dispatchPortfolioUpdated('experiences');
+}
+
+// ==========================================
+// Site Settings API
+// ==========================================
+
+export async function getSiteSettings(): Promise<SiteSettings> {
+  let fsSettings: SiteSettings | null = null;
+  let apiSettings: SiteSettings | null = null;
+
+  await Promise.all([
+    (async () => {
+      try {
+        const snap = await getDoc(doc(db, 'site_settings', 'main'));
+        if (snap.exists()) {
+          const data = snap.data() as SiteSettings;
+          if (data) {
+            fsSettings = { ...DEFAULT_SITE_SETTINGS, ...data, id: 'main' };
+          }
+        }
+      } catch {
+        // Fallback to API
+      }
+    })(),
+    (async () => {
+      try {
+        const res = await fetch('/api/public/settings', {
+          cache: 'no-store',
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (data) {
+            apiSettings = { ...DEFAULT_SITE_SETTINGS, ...data, id: 'main' };
+          }
+        }
+      } catch (err) {
+        console.warn('[getSiteSettings] API fetch failed:', err);
+      }
+    })(),
+  ]);
+
+  if (fsSettings && apiSettings) {
+    const fsTime = new Date((fsSettings as SiteSettings).updatedAt || 0).getTime();
+    const apiTime = new Date((apiSettings as SiteSettings).updatedAt || 0).getTime();
+    return fsTime > apiTime ? fsSettings : apiSettings;
+  }
+
+  return fsSettings || apiSettings || DEFAULT_SITE_SETTINGS;
+}
+
+export async function saveSiteSettings(settings: Partial<SiteSettings>): Promise<SiteSettings> {
+  const res = await fetch('/api/admin/settings', {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    credentials: 'include',
+    body: JSON.stringify(settings),
+  });
+
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ error: 'Failed to save portfolio settings' }));
+    throw new Error(err.error || 'Failed to save portfolio settings');
+  }
+
+  const data = await res.json();
+  const saved: SiteSettings = {
+    ...DEFAULT_SITE_SETTINGS,
+    ...(data.settings || settings),
+    id: 'main',
+  };
+
+  if (canWriteFirestoreAsAdmin()) {
+    try {
+      await setDoc(doc(db, 'site_settings', 'main'), stripUndefinedDeep(saved));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, 'site_settings/main');
+    }
+  }
+
+  dispatchPortfolioUpdated('settings');
+  return saved;
+}
+
+function parseTimestamp(value?: string): number {
+  if (!value) return 0;
+  const ts = new Date(value).getTime();
+  return Number.isFinite(ts) ? ts : 0;
+}
+
 /**
- * Syncs missing baseline portfolio collections into Cloud Firestore without overwriting
- * existing Firestore records unless force=true.
+ * Timestamp-aware merge sync from the backend store into Cloud Firestore.
+ * - Uploads any missing records (such as the new publication certificate).
+ * - When a record exists in both places, updates Firestore only if force=true
+ *   or if the server copy has a strictly newer updatedAt timestamp.
+ * - Never overwrites newer Cloud Firestore edits with older defaults.
  */
-export async function syncPortfolioStoreToFirestore(force = false): Promise<void> {
-  if (!canWriteFirestoreAsAdmin()) return;
+export async function syncPortfolioStoreToFirestore(
+  force = false
+): Promise<{ operations: number; collectionsUpdated: string[] }> {
+  if (!canWriteFirestoreAsAdmin()) {
+    return { operations: 0, collectionsUpdated: [] };
+  }
+
+  const collectionsUpdated = new Set<string>();
+  let ops = 0;
 
   try {
     const backupRes = await fetch('/api/admin/backup', {
@@ -1123,87 +1394,88 @@ export async function syncPortfolioStoreToFirestore(force = false): Promise<void
       credentials: 'include',
       cache: 'no-store',
     });
-    if (!backupRes.ok) return;
+    if (!backupRes.ok) {
+      return { operations: 0, collectionsUpdated: [] };
+    }
     const store = await backupRes.json();
 
     const batch = writeBatch(db);
-    let ops = 0;
 
-    // 1. Profile
-    const profileSnap = await getDoc(doc(db, 'profile', 'main'));
-    if ((force || !profileSnap.exists()) && store.profile) {
-      batch.set(doc(db, 'profile', 'main'), stripUndefinedDeep({ ...store.profile, id: 'main' }));
-      ops++;
-    }
+    const mergeSingleton = async (
+      col: string,
+      docId: string,
+      serverData: any
+    ) => {
+      if (!serverData) return;
+      const ref = doc(db, col, docId);
+      const snap = await getDoc(ref);
+      const normalized = stripUndefinedDeep({ ...serverData, id: docId });
+      if (!snap.exists() || force) {
+        batch.set(ref, normalized);
+        ops++;
+        collectionsUpdated.add(col);
+        return;
+      }
+      const fsTs = parseTimestamp((snap.data() as any)?.updatedAt);
+      const apiTs = parseTimestamp(serverData?.updatedAt);
+      if (apiTs > fsTs) {
+        batch.set(ref, normalized);
+        ops++;
+        collectionsUpdated.add(col);
+      }
+    };
 
-    // 2. Resume
-    const resumeSnap = await getDoc(doc(db, 'resume', 'main'));
-    if ((force || !resumeSnap.exists()) && store.resume) {
-      batch.set(doc(db, 'resume', 'main'), stripUndefinedDeep({ ...store.resume, id: 'main' }));
-      ops++;
-    }
+    const mergeCollection = async (col: string, items: any[]) => {
+      if (!Array.isArray(items) || items.length === 0) return;
+      const snap = await getDocs(collection(db, col));
+      const existingById = new Map<string, any>();
+      snap.forEach((d) => {
+        existingById.set(d.id, d.data());
+      });
 
-    // 3. Projects
-    const projSnap = await getDocs(collection(db, 'projects'));
-    if ((force || projSnap.empty) && Array.isArray(store.projects)) {
-      for (const p of store.projects) {
-        if (p?.id) {
-          batch.set(doc(db, 'projects', p.id), stripUndefinedDeep(p));
+      for (const item of items) {
+        if (!item?.id) continue;
+        const normalized = stripUndefinedDeep(item);
+        const existing = existingById.get(item.id);
+        if (!existing || force) {
+          batch.set(doc(db, col, item.id), normalized);
           ops++;
+          collectionsUpdated.add(col);
+          continue;
+        }
+        const fsTs = parseTimestamp(existing?.updatedAt || existing?.createdAt);
+        const apiTs = parseTimestamp(item?.updatedAt || item?.createdAt);
+        if (apiTs > fsTs) {
+          batch.set(doc(db, col, item.id), normalized);
+          ops++;
+          collectionsUpdated.add(col);
         }
       }
-    }
+    };
 
-    // 4. Certificates
-    const certSnap = await getDocs(collection(db, 'certificates'));
-    if ((force || certSnap.empty) && Array.isArray(store.certificates)) {
-      for (const c of store.certificates) {
-        if (c?.id) {
-          batch.set(doc(db, 'certificates', c.id), stripUndefinedDeep(c));
-          ops++;
-        }
-      }
-    }
-
-    // 5. Qualifications
-    const qualSnap = await getDocs(collection(db, 'qualifications'));
-    if ((force || qualSnap.empty) && Array.isArray(store.qualifications)) {
-      for (const q of store.qualifications) {
-        if (q?.id) {
-          batch.set(doc(db, 'qualifications', q.id), stripUndefinedDeep(q));
-          ops++;
-        }
-      }
-    }
-
-    // 6. Skills
-    const skillSnap = await getDocs(collection(db, 'skills'));
-    if ((force || skillSnap.empty) && Array.isArray(store.skillCategories)) {
-      for (const s of store.skillCategories) {
-        if (s?.id) {
-          batch.set(doc(db, 'skills', s.id), stripUndefinedDeep(s));
-          ops++;
-        }
-      }
-    }
-
-    // 7. Social Links
-    const socialSnap = await getDocs(collection(db, 'socialLinks'));
-    if ((force || socialSnap.empty) && Array.isArray(store.socialLinks)) {
-      for (const l of store.socialLinks) {
-        if (l?.id) {
-          batch.set(doc(db, 'socialLinks', l.id), stripUndefinedDeep(l));
-          ops++;
-        }
-      }
-    }
+    await mergeSingleton('profile', 'main', store.profile);
+    await mergeSingleton('resume', 'main', store.resume);
+    await mergeSingleton('site_settings', 'main', store.siteSettings);
+    await mergeCollection('projects', store.projects);
+    await mergeCollection('certificates', store.certificates);
+    await mergeCollection('qualifications', store.qualifications);
+    await mergeCollection('skills', store.skillCategories);
+    await mergeCollection('socialLinks', store.socialLinks);
+    await mergeCollection('experiences', store.experiences);
 
     if (ops > 0) {
       await batch.commit();
+      dispatchPortfolioUpdated('all');
     }
   } catch (err) {
     console.warn('[Firestore] Background store sync warning:', err);
+    throw err;
   }
+
+  return {
+    operations: ops,
+    collectionsUpdated: Array.from(collectionsUpdated),
+  };
 }
 
 export async function seedInitialPortfolioData(force = false): Promise<{
@@ -1231,8 +1503,10 @@ export async function seedInitialPortfolioData(force = false): Promise<{
     await syncPortfolioStoreToFirestore(force);
   }
 
+  dispatchPortfolioUpdated('all');
+
   return {
-    certificatesSeeded: data.certificatesCount || 49,
+    certificatesSeeded: data.certificatesCount || 50,
     projectsSeeded: data.projectsCount || 8,
     qualificationsSeeded: data.qualificationsCount || 3,
     skillsSeeded: data.skillsCount || 9,
@@ -1274,6 +1548,11 @@ export const portfolioService = {
   getCertificates,
   saveCertificate,
   deleteCertificate,
+  getExperiences,
+  saveExperience,
+  deleteExperience,
+  getSiteSettings,
+  saveSiteSettings,
   getProfile,
   saveProfile,
   getResume,
@@ -1282,7 +1561,10 @@ export const portfolioService = {
   syncPortfolioStoreToFirestore,
   exportPortfolioBackup,
   getStorageStatus,
+  isFirestoreCloudConnected,
+  getPersistenceSummary,
   getAdminQualifications: () => getQualifications(true),
   getAdminSkills: () => getSkills(true),
   getAdminSocialLinks: () => getSocialLinks(true),
+  getAdminExperiences: () => getExperiences(true),
 };

@@ -4,6 +4,7 @@ import crypto from 'crypto';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
+import { sendContactNotificationEmail } from './src/server/emailService.ts';
 import {
   initAuth,
   isAuthConfigured,
@@ -29,12 +30,14 @@ import {
   removeCollectionItem,
   persistProfileInStore,
   persistResumeInStore,
+  persistSiteSettingsInStore,
   replaceSkillCategoriesInStore,
   appendAnalyticsEventsToStore,
   deleteAnalyticsEventsByIds,
   resetAnalyticsEventsInStore,
   deleteMediaByPublicIdInStore,
   seedPortfolioStoreToFirestore,
+  DEFAULT_SITE_SETTINGS,
   type ProjectItem,
   type CertificateItem,
   type ProfileData,
@@ -45,6 +48,8 @@ import {
   type SkillCategoryItem,
   type SkillItem,
   type SocialLinkItem,
+  type ExperienceItem,
+  type SiteSettings,
   type ContactMessage,
   type AnalyticsEvent,
 } from './src/server/storage.ts';
@@ -143,6 +148,32 @@ function clearAdminSessionCookie(req: express.Request, res: express.Response): v
 // Connected SSE response streams for real-time admin message notifications
 const adminMessageSseClients = new Set<express.Response>();
 
+function sanitizeCustomLinks(raw: unknown): Array<{ id: string; headline: string; url: string }> {
+  if (!Array.isArray(raw)) return [];
+  const cleaned: Array<{ id: string; headline: string; url: string }> = [];
+  for (let i = 0; i < raw.length && cleaned.length < 25; i++) {
+    const entry = raw[i] as any;
+    if (!entry || typeof entry !== 'object') continue;
+    const headline = String(entry.headline || '').trim().slice(0, 120);
+    const url = String(entry.url || '').trim().slice(0, 1000);
+    if (!headline || !url) continue;
+    const isSafeRelative = url.startsWith('/') && !url.startsWith('//');
+    let isSafeAbsolute = false;
+    if (!isSafeRelative) {
+      try {
+        const parsed = new URL(url);
+        isSafeAbsolute = parsed.protocol === 'https:' || parsed.protocol === 'http:';
+      } catch {
+        isSafeAbsolute = false;
+      }
+    }
+    if (!isSafeRelative && !isSafeAbsolute) continue;
+    const rawId = typeof entry.id === 'string' && entry.id.trim() ? entry.id.trim().slice(0, 64) : `link_${Date.now()}_${i}`;
+    cleaned.push({ id: rawId, headline, url });
+  }
+  return cleaned;
+}
+
 function sanitizeAdminMessage(msg: ContactMessage) {
   return {
     id: msg.id,
@@ -154,6 +185,9 @@ function sanitizeAdminMessage(msg: ContactMessage) {
     isRead: Boolean(msg.isRead),
     status: msg.isRead ? 'read' : 'unread',
     readAt: msg.readAt,
+    notifiedAt: msg.notifiedAt,
+    emailDeliveryStatus: msg.emailDeliveryStatus,
+    emailError: msg.emailError,
   };
 }
 
@@ -375,6 +409,19 @@ app.get('/api/public/social-links', (req, res) => {
     .filter((l) => l.isActive !== false)
     .sort((a, b) => a.order - b.order);
   res.json(active);
+});
+
+app.get('/api/public/experiences', (req, res) => {
+  const store = loadStore();
+  const published = (store.experiences || [])
+    .filter((e) => e.status === 'published')
+    .sort((a, b) => (a.order || 999) - (b.order || 999));
+  res.json(published);
+});
+
+app.get('/api/public/settings', (req, res) => {
+  const store = loadStore();
+  res.json(store.siteSettings || DEFAULT_SITE_SETTINGS);
 });
 
 app.get('/api/public/profile', (req, res) => {
@@ -1257,8 +1304,14 @@ const recentContactSignatures = new Map<string, number>();
  * Validates and records contact message submissions
  */
 app.post('/api/public/contact', async (req, res) => {
-  const { name, email, subject, message } = req.body || {};
+  const { name, email, subject, message, hp_website } = req.body || {};
   const clientIp = getClientIp(req);
+
+  // Silent honeypot rejection for spam bots
+  if (typeof hp_website === 'string' && hp_website.trim().length > 0) {
+    res.status(400).json({ error: 'Submission rejected.' });
+    return;
+  }
 
   // Rate limit: max 15 messages per 10 minutes per IP
   const now = Date.now();
@@ -1279,30 +1332,38 @@ app.post('/api/public/contact', async (req, res) => {
     contactRateLimits.set(clientIp, { count: 1, first: now });
   }
 
-  // Field validation
-  const cleanName = String(name || '').trim();
-  const cleanEmail = String(email || '').trim();
-  const cleanSubject = String(subject || '').trim();
+  // Strict field validation (block CRLF header injection & overly long inputs)
+  const rawName = String(name || '');
+  const rawEmail = String(email || '');
+  const rawSubject = String(subject || '');
+  if (/[\r\n]/.test(rawName) || /[\r\n]/.test(rawEmail) || /[\r\n]/.test(rawSubject)) {
+    res.status(400).json({ error: 'Invalid characters detected in contact fields.' });
+    return;
+  }
+
+  const cleanName = rawName.trim();
+  const cleanEmail = rawEmail.trim();
+  const cleanSubject = rawSubject.trim();
   const cleanMessage = String(message || '').trim();
 
-  if (!cleanName || cleanName.length < 2) {
-    res.status(400).json({ error: 'Please enter your name (at least 2 characters).' });
+  if (!cleanName || cleanName.length < 2 || cleanName.length > 120) {
+    res.status(400).json({ error: 'Please enter your name (2–120 characters).' });
     return;
   }
 
   const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-  if (!cleanEmail || !emailRegex.test(cleanEmail)) {
+  if (!cleanEmail || cleanEmail.length > 200 || !emailRegex.test(cleanEmail)) {
     res.status(400).json({ error: 'Please provide a valid email address so Mayur can reply to you.' });
     return;
   }
 
-  if (!cleanSubject || cleanSubject.length < 2) {
-    res.status(400).json({ error: 'Please enter a subject or select a topic.' });
+  if (!cleanSubject || cleanSubject.length < 2 || cleanSubject.length > 180) {
+    res.status(400).json({ error: 'Please enter a valid subject (2–180 characters).' });
     return;
   }
 
-  if (!cleanMessage || cleanMessage.length < 5) {
-    res.status(400).json({ error: 'Message must be at least 5 characters.' });
+  if (!cleanMessage || cleanMessage.length < 5 || cleanMessage.length > 5000) {
+    res.status(400).json({ error: 'Message must be between 5 and 5000 characters.' });
     return;
   }
 
@@ -1329,7 +1390,7 @@ app.post('/api/public/contact', async (req, res) => {
   }
 
   const newMsg: ContactMessage = {
-    id: `msg_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+    id: `msg_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`,
     name: cleanName,
     email: cleanEmail,
     subject: cleanSubject,
@@ -1351,6 +1412,23 @@ app.post('/api/public/contact', async (req, res) => {
       }
     }
 
+    // Attempt real email delivery via Resend HTTP API (never simulates success)
+    const emailResult = await sendContactNotificationEmail({
+      id: newMsg.id,
+      name: newMsg.name,
+      email: newMsg.email,
+      subject: newMsg.subject,
+      message: newMsg.message,
+      timestamp: newMsg.timestamp,
+    });
+
+    newMsg.emailDeliveryStatus = emailResult.status;
+    if (emailResult.error) {
+      newMsg.emailError = emailResult.error;
+    }
+    await persistCollectionItem('messages', newMsg.id, newMsg);
+    saveStore(store);
+
     const unreadCount = store.messages.filter((m) => !m.isRead).length;
     broadcastAdminMessageEvent({
       type: 'new_message',
@@ -1359,9 +1437,19 @@ app.post('/api/public/contact', async (req, res) => {
       message: sanitizeAdminMessage(newMsg),
     });
 
+    const feedback =
+      emailResult.status === 'sent'
+        ? `Thank you, ${cleanName}! Your message has been saved and emailed to Mayur.`
+        : emailResult.status === 'failed'
+        ? `Thank you, ${cleanName}! Your message was saved in Mayur's inbox, though the email notification could not be sent right now.`
+        : `Thank you, ${cleanName}! Your message has been saved in Mayur's inbox.`;
+
     res.json({
       success: true,
-      message: `Thank you, ${cleanName}! Your message has been received. Mayur will get in touch with you shortly.`,
+      saved: true,
+      emailSent: emailResult.status === 'sent',
+      emailStatus: emailResult.status,
+      message: feedback,
       id: newMsg.id,
     });
   } catch (err: any) {
@@ -2083,9 +2171,14 @@ app.post('/api/admin/projects', requireAdminAuth, async (req, res) => {
       tech: Array.isArray(item.tech) ? item.tech : [],
       cardTech: Array.isArray(item.cardTech) ? item.cardTech : existing?.cardTech,
       features: Array.isArray(item.features) ? item.features : existing?.features,
-      github: item.github || '',
-      demo: item.demo || '',
-      videoDemo: item.videoDemo || '',
+      github: item.github ?? '',
+      demo: item.demo ?? '',
+      videoDemo: item.videoDemo ?? '',
+      ...(Array.isArray(item.links)
+        ? { links: sanitizeCustomLinks(item.links) }
+        : existing?.links
+        ? { links: existing.links }
+        : {}),
       featured: Boolean(item.featured),
       status: item.status === 'draft' ? 'draft' : 'published',
       order: typeof item.order === 'number' ? item.order : store.projects.length + 1,
@@ -2155,6 +2248,13 @@ app.post('/api/admin/certificates', requireAdminAuth, async (req, res) => {
       featured: Boolean(item.featured),
       viewAchievement: Boolean(item.viewAchievement),
       driveLink: nextLink,
+      ...(item.thumbnailUrl !== undefined
+        ? item.thumbnailUrl
+          ? { thumbnailUrl: item.thumbnailUrl }
+          : {}
+        : keepExistingMedia && existingCert?.thumbnailUrl
+        ? { thumbnailUrl: existingCert.thumbnailUrl }
+        : {}),
       cloudinaryUrl:
         item.cloudinaryUrl ||
         (nextLink.includes('cloudinary.com')
@@ -2179,11 +2279,23 @@ app.post('/api/admin/certificates', requireAdminAuth, async (req, res) => {
         item.storagePath ||
         item.publicId ||
         (keepExistingMedia ? existingCert?.storagePath : undefined),
-      github: item.github || '',
-      presentation: item.presentation || '',
-      offerLetter: item.offerLetter || '',
-      demoVideo: item.demoVideo || '',
+      github: item.github ?? '',
+      presentation: item.presentation ?? '',
+      offerLetter: item.offerLetter ?? '',
+      demoVideo: item.demoVideo ?? '',
+      ...(Array.isArray(item.links)
+        ? { links: sanitizeCustomLinks(item.links) }
+        : existingCert?.links
+        ? { links: existingCert.links }
+        : {}),
       achievement: item.achievement || null,
+      ...(item.publication !== undefined
+        ? item.publication
+          ? { publication: item.publication }
+          : {}
+        : existingCert?.publication
+        ? { publication: existingCert.publication }
+        : {}),
       status: item.status === 'draft' ? 'draft' : 'published',
       order: typeof item.order === 'number' ? item.order : store.certificates.length + 1,
       createdAt: existingCert?.createdAt || new Date().toISOString(),
@@ -2513,6 +2625,117 @@ app.delete('/api/admin/social-links/:id', requireAdminAuth, async (req, res) => 
   } catch (err: any) {
     console.error('[SocialLinks] Delete error:', err);
     res.status(500).json({ error: err?.message || 'Failed to delete social link.' });
+  }
+});
+
+/**
+ * Experiences CRUD (Protected)
+ */
+app.get('/api/admin/experiences', requireAdminAuth, (req, res) => {
+  const store = loadStore();
+  const sorted = [...(store.experiences || [])].sort((a, b) => (a.order || 999) - (b.order || 999));
+  res.json(sorted);
+});
+
+app.post('/api/admin/experiences', requireAdminAuth, async (req, res) => {
+  try {
+    const item = req.body as Partial<ExperienceItem>;
+    const store = loadStore();
+    if (!Array.isArray(store.experiences)) store.experiences = [];
+
+    if (!item.role?.trim() || !item.organization?.trim() || !item.startDate?.trim() || (!item.current && !item.endDate?.trim())) {
+      res.status(400).json({ error: 'Role, organization, start date, and end date (unless current) are required.' });
+      return;
+    }
+
+    const id = item.id || `exp_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+    const index = store.experiences.findIndex((e) => e.id === id);
+    const existing = index >= 0 ? store.experiences[index] : undefined;
+
+    const isCurrent = Boolean(item.current);
+    const updatedItem: ExperienceItem = {
+      id,
+      role: item.role.trim(),
+      organization: item.organization.trim(),
+      type: item.type?.trim() || '',
+      location: item.location?.trim() || '',
+      startDate: item.startDate.trim(),
+      endDate: isCurrent ? 'Present' : (item.endDate?.trim() || ''),
+      current: isCurrent,
+      description: item.description?.trim() || '',
+      highlights: Array.isArray(item.highlights)
+        ? item.highlights.map((h) => String(h).trim()).filter(Boolean)
+        : existing?.highlights || [],
+      technologies: Array.isArray(item.technologies)
+        ? item.technologies.map((t) => String(t).trim()).filter(Boolean)
+        : existing?.technologies || [],
+      order: typeof item.order === 'number' ? item.order : store.experiences.length + 1,
+      status: item.status === 'draft' ? 'draft' : 'published',
+      createdAt: existing?.createdAt || new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+
+    await persistCollectionItem('experiences', id, updatedItem);
+
+    if (index >= 0) {
+      store.experiences[index] = updatedItem;
+    } else {
+      store.experiences.push(updatedItem);
+    }
+
+    saveStore(store);
+    res.json({ success: true, experience: updatedItem });
+  } catch (err: any) {
+    console.error('[Experiences] Save error:', err);
+    res.status(500).json({ error: err?.message || 'Failed to persist experience.' });
+  }
+});
+
+app.delete('/api/admin/experiences/:id', requireAdminAuth, async (req, res) => {
+  try {
+    const id = String(req.params.id);
+    const store = loadStore();
+    await removeCollectionItem('experiences', id);
+    store.experiences = (store.experiences || []).filter((e) => e.id !== id);
+    saveStore(store);
+    res.json({ success: true, id });
+  } catch (err: any) {
+    console.error('[Experiences] Delete error:', err);
+    res.status(500).json({ error: err?.message || 'Failed to delete experience.' });
+  }
+});
+
+/**
+ * Portfolio Site Settings (Protected)
+ */
+app.get('/api/admin/settings', requireAdminAuth, (req, res) => {
+  const store = loadStore();
+  res.json(store.siteSettings || DEFAULT_SITE_SETTINGS);
+});
+
+app.post('/api/admin/settings', requireAdminAuth, async (req, res) => {
+  try {
+    const body = (req.body || {}) as Partial<SiteSettings>;
+    const store = loadStore();
+    const prev = store.siteSettings || DEFAULT_SITE_SETTINGS;
+    const nextSettings: SiteSettings = {
+      id: 'main',
+      siteTitle: typeof body.siteTitle === 'string' ? body.siteTitle.trim().slice(0, 120) : prev.siteTitle,
+      showAbout: typeof body.showAbout === 'boolean' ? body.showAbout : prev.showAbout,
+      showEducation: typeof body.showEducation === 'boolean' ? body.showEducation : prev.showEducation,
+      showSkills: typeof body.showSkills === 'boolean' ? body.showSkills : prev.showSkills,
+      showExperience: typeof body.showExperience === 'boolean' ? body.showExperience : prev.showExperience,
+      showCertificates: typeof body.showCertificates === 'boolean' ? body.showCertificates : prev.showCertificates,
+      showProjects: typeof body.showProjects === 'boolean' ? body.showProjects : prev.showProjects,
+      showContact: typeof body.showContact === 'boolean' ? body.showContact : prev.showContact,
+      showAiAssistant: typeof body.showAiAssistant === 'boolean' ? body.showAiAssistant : prev.showAiAssistant,
+      updatedAt: new Date().toISOString(),
+    };
+    await persistSiteSettingsInStore(nextSettings);
+    res.json({ success: true, settings: nextSettings });
+  } catch (err: any) {
+    console.error('[Settings] Save error:', err);
+    res.status(500).json({ error: err?.message || 'Failed to persist site settings.' });
   }
 });
 
@@ -3022,6 +3245,31 @@ app.patch('/api/admin/messages/:id/read', requireAdminAuth, async (req, res) => 
   } catch (err: any) {
     console.error('[Messages] Update error:', err);
     res.status(500).json({ error: err?.message || 'Failed to update message status.' });
+  }
+});
+
+app.patch('/api/admin/messages/:id/notified', requireAdminAuth, async (req, res) => {
+  try {
+    const id = String(req.params.id);
+    const store = loadStore();
+    if (!store.messages) store.messages = [];
+    const idx = store.messages.findIndex((m) => m.id === id);
+    if (idx < 0) {
+      res.status(404).json({ error: 'Message not found.' });
+      return;
+    }
+
+    const updatedMsg: ContactMessage = {
+      ...store.messages[idx],
+      notifiedAt: store.messages[idx].notifiedAt || new Date().toISOString(),
+    };
+    await persistCollectionItem('messages', id, updatedMsg);
+    store.messages[idx] = updatedMsg;
+    saveStore(store);
+
+    res.json({ success: true, id, notifiedAt: updatedMsg.notifiedAt });
+  } catch (err: any) {
+    res.status(500).json({ error: err?.message || 'Failed to record notification state.' });
   }
 });
 

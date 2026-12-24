@@ -1,5 +1,5 @@
-import { useState, useEffect, useMemo } from 'react';
-import { getResume, ResumeData } from '../services/portfolioService';
+import { useState, useEffect, useMemo, useCallback } from 'react';
+import { getResume, ResumeData, PORTFOLIO_UPDATED_EVENT } from '../services/portfolioService';
 import { getPublicCloudinaryStatus, resolvePlayablePdfUrl } from '../utils/drive';
 
 export const DEFAULT_RESUME_PDF_URL = '/assets/aistudio/Mayur_HR_resume_44a21ff2.pdf';
@@ -9,19 +9,20 @@ export function useResume() {
   const [loading, setLoading] = useState(true);
   const [directPdfAllowed, setDirectPdfAllowed] = useState<boolean | null>(null);
 
+  const load = useCallback(async () => {
+    try {
+      const data = await getResume();
+      setResume(data);
+    } catch (err) {
+      console.warn('Error loading resume:', err);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     let mounted = true;
-    getResume()
-      .then((data) => {
-        if (mounted) {
-          setResume(data);
-          setLoading(false);
-        }
-      })
-      .catch((err) => {
-        console.warn('Error loading resume:', err);
-        if (mounted) setLoading(false);
-      });
+    load();
 
     getPublicCloudinaryStatus()
       .then((status) => {
@@ -32,10 +33,19 @@ export function useResume() {
       })
       .catch(() => {});
 
+    const handler = (e: Event) => {
+      const scope = (e as CustomEvent<{ scope?: string }>).detail?.scope;
+      if (!scope || scope === 'all' || scope === 'resume') {
+        load();
+      }
+    };
+    window.addEventListener(PORTFOLIO_UPDATED_EVENT, handler);
+
     return () => {
       mounted = false;
+      window.removeEventListener(PORTFOLIO_UPDATED_EVENT, handler);
     };
-  }, []);
+  }, [load]);
 
   const resumeViewUrl = useMemo(() => {
     const effectiveDirectAllowed =

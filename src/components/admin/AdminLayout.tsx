@@ -1,7 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { NavLink, Link, Outlet, useNavigate, useLocation } from 'react-router-dom';
 import { useAdminAuth } from '../../context/AdminAuthContext';
-import { getCloudinaryStatus, CloudinaryStatus } from '../../services/mediaStorageService';
 
 interface IncomingMessagePreview {
   id: string;
@@ -11,18 +10,28 @@ interface IncomingMessagePreview {
   timestamp: string;
 }
 
+interface NavItem {
+  to: string;
+  label: string;
+  icon: string;
+  end: boolean;
+  badge?: number;
+}
+
+interface NavGroup {
+  id: string;
+  title: string;
+  items: NavItem[];
+}
+
 export const AdminLayout: React.FC = () => {
-  const {
-    user,
-    logout,
-    driveToken,
-    connectGoogleDrive,
-  } = useAdminAuth();
+  const { user, logout } = useAdminAuth();
   const navigate = useNavigate();
   const location = useLocation();
+
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [isConnectingDrive, setIsConnectingDrive] = useState(false);
-  const [cloudinaryStatus, setCloudinaryStatus] = useState<CloudinaryStatus | null>(null);
+  const [sidebarSearch, setSidebarSearch] = useState('');
+  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
 
   // Unread messages & notification popup state
   const [unreadCount, setUnreadCount] = useState<number>(0);
@@ -34,34 +43,9 @@ export const AdminLayout: React.FC = () => {
     navigate('/admin/login');
   };
 
-  const handleConnectDrive = async () => {
-    try {
-      setIsConnectingDrive(true);
-      await connectGoogleDrive();
-    } catch (err) {
-      console.error('Failed to connect Drive:', err);
-    } finally {
-      setIsConnectingDrive(false);
-    }
+  const toggleGroup = (id: string) => {
+    setCollapsedGroups((prev) => ({ ...prev, [id]: !prev[id] }));
   };
-
-  useEffect(() => {
-    if (!user) return;
-    let active = true;
-    const refreshCloudinary = () => {
-      getCloudinaryStatus()
-        .then((status) => {
-          if (active) setCloudinaryStatus(status);
-        })
-        .catch(() => {});
-    };
-    refreshCloudinary();
-    window.addEventListener('cloudinary-status-updated', refreshCloudinary);
-    return () => {
-      active = false;
-      window.removeEventListener('cloudinary-status-updated', refreshCloudinary);
-    };
-  }, [user]);
 
   // Fetch initial unread message count and subscribe to real-time SSE stream
   useEffect(() => {
@@ -71,8 +55,40 @@ export const AdminLayout: React.FC = () => {
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
     const token = sessionStorage.getItem('admin_session_token');
+    const NOTIFIED_IDS_KEY = 'admin_notified_message_ids';
 
-    const fetchUnreadCount = async (triggerLoginPopup: boolean) => {
+    const readNotifiedIds = (): Set<string> => {
+      try {
+        const raw = localStorage.getItem(NOTIFIED_IDS_KEY);
+        const parsed = raw ? JSON.parse(raw) : [];
+        return new Set(Array.isArray(parsed) ? parsed.filter((v) => typeof v === 'string') : []);
+      } catch {
+        return new Set();
+      }
+    };
+
+    const markMessageNotified = (messageId: string) => {
+      try {
+        const ids = Array.from(readNotifiedIds());
+        if (!ids.includes(messageId)) {
+          ids.push(messageId);
+          localStorage.setItem(NOTIFIED_IDS_KEY, JSON.stringify(ids.slice(-200)));
+        }
+      } catch {
+        // Ignore storage quota issues
+      }
+      const headers: Record<string, string> = {};
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+      fetch(`/api/admin/messages/${encodeURIComponent(messageId)}/notified`, {
+        method: 'PATCH',
+        headers,
+        credentials: 'include',
+      }).catch(() => {
+        // Ignore transient failure
+      });
+    };
+
+    const fetchUnreadCount = async () => {
       try {
         const headers: Record<string, string> = {};
         if (token) {
@@ -88,18 +104,13 @@ export const AdminLayout: React.FC = () => {
         if (!active) return;
 
         setUnreadCount(count);
-        const alreadyDismissed = sessionStorage.getItem('admin_msg_popup_dismissed') === 'true';
-        const onMessagesRoute = window.location.pathname.startsWith('/admin/messages');
-
-        if (triggerLoginPopup && count > 0 && !alreadyDismissed && !onMessagesRoute) {
-          setShowMessagePopup(true);
-        }
       } catch {
-        // Ignore network transient failure
+        // Ignore transient failure
       }
     };
 
-    fetchUnreadCount(true);
+    // Only hydrate the unread badge count on page load / refresh — never pop up old messages
+    fetchUnreadCount();
 
     const connectSse = () => {
       if (!active) return;
@@ -117,26 +128,26 @@ export const AdminLayout: React.FC = () => {
               setUnreadCount(payload.unreadCount);
             }
 
-            if (payload.type === 'init') {
-              const count = Number(payload.unreadCount || 0);
-              const alreadyDismissed = sessionStorage.getItem('admin_msg_popup_dismissed') === 'true';
-              const onMessagesRoute = window.location.pathname.startsWith('/admin/messages');
-              if (count > 0 && !alreadyDismissed && !onMessagesRoute) {
-                setShowMessagePopup(true);
-              }
-            } else if (payload.type === 'new_message') {
-              if (payload.message) {
-                setLatestIncoming(payload.message);
-              }
+            // ONLY trigger popup for genuine live new_message events with a unique, un-notified ID
+            if (payload.type === 'new_message' && payload.message?.id) {
+              const incomingId = String(payload.message.id);
+              const notifiedIds = readNotifiedIds();
+              const alreadyNotified =
+                Boolean(payload.message.notifiedAt) || notifiedIds.has(incomingId);
+
               window.dispatchEvent(new CustomEvent('admin-messages-incoming'));
-              const onMessagesRoute = window.location.pathname.startsWith('/admin/messages');
-              if (!onMessagesRoute) {
-                sessionStorage.removeItem('admin_msg_popup_dismissed');
-                setShowMessagePopup(true);
+
+              if (!alreadyNotified) {
+                markMessageNotified(incomingId);
+                const onMessagesRoute = window.location.pathname.startsWith('/admin/messages');
+                if (!onMessagesRoute) {
+                  setLatestIncoming(payload.message);
+                  setShowMessagePopup(true);
+                }
               }
             }
           } catch {
-            // Ignore malformed SSE payload
+            // Ignore malformed payload
           }
         };
 
@@ -148,7 +159,7 @@ export const AdminLayout: React.FC = () => {
           }
         };
       } catch {
-        // Fallback polling if EventSource unsupported
+        // Ignore if EventSource unsupported
       }
     };
 
@@ -159,7 +170,7 @@ export const AdminLayout: React.FC = () => {
       if (typeof custom.detail?.unreadCount === 'number') {
         setUnreadCount(custom.detail.unreadCount);
       } else {
-        fetchUnreadCount(false);
+        fetchUnreadCount();
       }
     };
 
@@ -174,38 +185,76 @@ export const AdminLayout: React.FC = () => {
   }, [user]);
 
   const handlePopupViewMessages = () => {
-    sessionStorage.setItem('admin_msg_popup_dismissed', 'true');
     setShowMessagePopup(false);
     setLatestIncoming(null);
     navigate('/admin/messages');
   };
 
   const handlePopupLater = () => {
-    sessionStorage.setItem('admin_msg_popup_dismissed', 'true');
     setShowMessagePopup(false);
     setLatestIncoming(null);
   };
 
-  const navItems: {
-    to: string;
-    label: string;
-    icon: string;
-    end: boolean;
-    badge?: number;
-  }[] = [
-    { to: '/admin', label: 'Overview', icon: 'fas fa-chart-pie', end: true },
-    { to: '/admin/messages', label: 'Messages', icon: 'fas fa-envelope', end: false, badge: unreadCount },
-    { to: '/admin/analytics', label: 'Analytics', icon: 'fas fa-chart-line', end: false },
-    { to: '/admin/projects', label: 'Projects', icon: 'fas fa-layer-group', end: false },
-    { to: '/admin/certificates', label: 'Certificates', icon: 'fas fa-award', end: false },
-    { to: '/admin/qualifications', label: 'Qualifications', icon: 'fas fa-graduation-cap', end: false },
-    { to: '/admin/skills', label: 'Skills', icon: 'fas fa-tools', end: false },
-    { to: '/admin/connect', label: 'Connect With Me', icon: 'fas fa-share-alt', end: false },
-    { to: '/admin/profile', label: 'Profile & Bio', icon: 'fas fa-user-edit', end: false },
-    { to: '/admin/resume', label: 'Resume', icon: 'fas fa-file-pdf', end: false },
-    { to: '/admin/media', label: 'Media Manager', icon: 'fas fa-photo-video', end: false },
-    { to: '/admin/account', label: 'Account Settings', icon: 'fas fa-user-shield', end: false },
-  ];
+  const navGroups: NavGroup[] = useMemo(
+    () => [
+      {
+        id: 'overview',
+        title: 'Overview',
+        items: [{ to: '/admin', label: 'Dashboard Overview', icon: 'fas fa-chart-pie', end: true }],
+      },
+      {
+        id: 'personal',
+        title: 'Personal Information',
+        items: [
+          { to: '/admin/profile', label: 'Profile & Bio', icon: 'fas fa-user-edit', end: false },
+          { to: '/admin/resume', label: 'Resume PDF', icon: 'fas fa-file-pdf', end: false },
+        ],
+      },
+      {
+        id: 'content',
+        title: 'Portfolio Content',
+        items: [
+          { to: '/admin/qualifications', label: 'Academic Background', icon: 'fas fa-graduation-cap', end: false },
+          { to: '/admin/skills', label: 'Technical Skills', icon: 'fas fa-tools', end: false },
+          { to: '/admin/projects', label: 'Projects', icon: 'fas fa-layer-group', end: false },
+          { to: '/admin/certificates', label: 'Certificates & Achievements', icon: 'fas fa-award', end: false },
+          { to: '/admin/experience', label: 'Experience', icon: 'fas fa-briefcase', end: false },
+        ],
+      },
+      {
+        id: 'contact',
+        title: 'Contact Management',
+        items: [
+          { to: '/admin/messages', label: 'Messages', icon: 'fas fa-envelope', end: false, badge: unreadCount },
+        ],
+      },
+      {
+        id: 'settings',
+        title: 'Settings',
+        items: [
+          { to: '/admin/settings', label: 'Portfolio Settings', icon: 'fas fa-sliders-h', end: false },
+          { to: '/admin/connect', label: 'Social Links', icon: 'fas fa-share-alt', end: false },
+          { to: '/admin/analytics', label: 'Analytics', icon: 'fas fa-chart-line', end: false },
+          { to: '/admin/account', label: 'Account Settings', icon: 'fas fa-user-shield', end: false },
+        ],
+      },
+    ],
+    [unreadCount]
+  );
+
+  const filteredGroups = useMemo(() => {
+    const q = sidebarSearch.trim().toLowerCase();
+    if (!q) return navGroups;
+    return navGroups
+      .map((group) => ({
+        ...group,
+        items: group.items.filter(
+          (item) =>
+            item.label.toLowerCase().includes(q) || group.title.toLowerCase().includes(q)
+        ),
+      }))
+      .filter((group) => group.items.length > 0);
+  }, [navGroups, sidebarSearch]);
 
   return (
     <div
@@ -219,32 +268,11 @@ export const AdminLayout: React.FC = () => {
       }}
     >
       {/* Top Navbar */}
-      <header
-        style={{
-          height: '64px',
-          borderBottom: '1px solid #27272a',
-          backgroundColor: '#121214',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          padding: '0 24px',
-          position: 'sticky',
-          top: 0,
-          zIndex: 50,
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+      <header className="admin-topbar">
+        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
           <button
             type="button"
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-            style={{
-              display: 'none',
-              background: 'none',
-              border: 'none',
-              color: '#fff',
-              fontSize: '18px',
-              cursor: 'pointer',
-            }}
             className="admin-mobile-toggle"
             aria-label="Toggle Navigation Menu"
           >
@@ -259,6 +287,7 @@ export const AdminLayout: React.FC = () => {
               gap: '10px',
               textDecoration: 'none',
               color: '#fff',
+              minWidth: 0,
             }}
           >
             <div
@@ -273,26 +302,21 @@ export const AdminLayout: React.FC = () => {
                 color: '#fff',
                 fontSize: '14px',
                 fontWeight: 'bold',
+                flexShrink: 0,
               }}
             >
               M
             </div>
-            <span style={{ fontWeight: 700, fontSize: '1rem', letterSpacing: '-0.3px' }}>
-              Portfolio Admin
-            </span>
+            <span className="admin-brand-label">Portfolio Admin</span>
           </Link>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-          {/* Unread Visitor Messages Notification Bell */}
+        <div className="admin-topbar-actions">
+          {/* Unread Messages Bell */}
           <Link
             to="/admin/messages"
             data-testid="header-unread-bell"
-            title={
-              unreadCount > 0
-                ? `${unreadCount} unread visitor message(s)`
-                : 'Visitor Messages'
-            }
+            title={unreadCount > 0 ? `${unreadCount} unread visitor message(s)` : 'Visitor Messages'}
             onClick={() => {
               sessionStorage.setItem('admin_msg_popup_dismissed', 'true');
               setShowMessagePopup(false);
@@ -302,30 +326,31 @@ export const AdminLayout: React.FC = () => {
               display: 'inline-flex',
               alignItems: 'center',
               justifyContent: 'center',
-              width: '36px',
-              height: '36px',
+              width: '34px',
+              height: '34px',
               borderRadius: '8px',
               border: unreadCount > 0 ? '1px solid rgba(59, 130, 246, 0.45)' : '1px solid #27272a',
               backgroundColor: unreadCount > 0 ? 'rgba(59, 130, 246, 0.14)' : '#18181b',
               color: unreadCount > 0 ? '#93c5fd' : '#a1a1aa',
               textDecoration: 'none',
+              flexShrink: 0,
             }}
           >
-            <i className="fas fa-bell" style={{ fontSize: '14px' }}></i>
+            <i className="fas fa-bell" style={{ fontSize: '13px' }}></i>
             {unreadCount > 0 && (
               <span
                 data-testid="header-unread-badge"
                 style={{
                   position: 'absolute',
-                  top: '-6px',
-                  right: '-6px',
-                  minWidth: '18px',
-                  height: '18px',
-                  padding: '0 5px',
+                  top: '-5px',
+                  right: '-5px',
+                  minWidth: '17px',
+                  height: '17px',
+                  padding: '0 4px',
                   borderRadius: '999px',
                   backgroundColor: '#ef4444',
                   color: '#ffffff',
-                  fontSize: '0.68rem',
+                  fontSize: '0.66rem',
                   fontWeight: 700,
                   display: 'flex',
                   alignItems: 'center',
@@ -338,118 +363,30 @@ export const AdminLayout: React.FC = () => {
             )}
           </Link>
 
-          {/* Public site link */}
+          {/* Public Portfolio */}
           <a
             href="/"
             target="_blank"
             rel="noopener noreferrer"
+            className="admin-hide-sm"
             style={{
               display: 'inline-flex',
               alignItems: 'center',
               gap: '6px',
-              color: '#a1a1aa',
+              color: '#d4d4d8',
               textDecoration: 'none',
-              fontSize: '0.85rem',
-              padding: '6px 12px',
+              fontSize: '0.82rem',
+              padding: '6px 10px',
               borderRadius: '8px',
               border: '1px solid #27272a',
               background: '#18181b',
-              transition: 'all 0.2s ease',
             }}
           >
             <i className="fas fa-external-link-alt" style={{ fontSize: '11px' }}></i>
-            <span>Live Portfolio</span>
+            <span>Live Site</span>
           </a>
 
-          {/* Cloudinary Media Storage Status Indicator */}
-          <Link
-            to="/admin/media"
-            title={
-              cloudinaryStatus?.configured
-                ? `Cloudinary storage active (${cloudinaryStatus.cloudName || 'Configured'})`
-                : 'Configure Cloudinary environment secrets in Google AI Studio'
-            }
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '4px 10px',
-              borderRadius: '20px',
-              backgroundColor:
-                cloudinaryStatus?.configured === false
-                  ? 'rgba(245, 158, 11, 0.14)'
-                  : 'rgba(16, 185, 129, 0.12)',
-              border:
-                cloudinaryStatus?.configured === false
-                  ? '1px solid rgba(245, 158, 11, 0.35)'
-                  : '1px solid rgba(16, 185, 129, 0.3)',
-              color: cloudinaryStatus?.configured === false ? '#fbbf24' : '#34d399',
-              fontSize: '0.78rem',
-              fontWeight: 500,
-              textDecoration: 'none',
-              whiteSpace: 'nowrap',
-            }}
-          >
-            <i
-              className={
-                cloudinaryStatus?.configured === false
-                  ? 'fas fa-exclamation-triangle'
-                  : 'fas fa-cloud-upload-alt'
-              }
-            ></i>
-            <span>
-              {cloudinaryStatus?.configured === false ? 'Cloudinary Setup' : 'Cloudinary Ready'}
-            </span>
-          </Link>
-
-          {/* Legacy Drive Status Indicator */}
-          {driveToken ? (
-            <div
-              title="Google Drive legacy picker is connected"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '4px 10px',
-                borderRadius: '20px',
-                backgroundColor: 'rgba(59, 130, 246, 0.12)',
-                border: '1px solid rgba(59, 130, 246, 0.3)',
-                color: '#93c5fd',
-                fontSize: '0.78rem',
-                fontWeight: 500,
-                whiteSpace: 'nowrap',
-              }}
-            >
-              <i className="fab fa-google-drive"></i>
-              <span>Drive Active</span>
-            </div>
-          ) : (
-            <button
-              type="button"
-              onClick={handleConnectDrive}
-              disabled={isConnectingDrive}
-              title="Connect legacy Google Drive picker"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '5px 11px',
-                borderRadius: '8px',
-                backgroundColor: '#18181b',
-                border: '1px solid #3f3f46',
-                color: '#a1a1aa',
-                fontSize: '0.78rem',
-                fontWeight: 500,
-                cursor: isConnectingDrive ? 'not-allowed' : 'pointer',
-                whiteSpace: 'nowrap',
-              }}
-            >
-              <i className="fab fa-google-drive"></i>
-              <span>{isConnectingDrive ? 'Connecting...' : 'Legacy Drive'}</span>
-            </button>
-          )}
-
-          {/* User info */}
+          {/* Account */}
           <Link
             to="/admin/account"
             title="Account Settings"
@@ -457,7 +394,7 @@ export const AdminLayout: React.FC = () => {
               display: 'flex',
               alignItems: 'center',
               gap: '8px',
-              paddingLeft: '12px',
+              paddingLeft: '10px',
               borderLeft: '1px solid #27272a',
               textDecoration: 'none',
             }}
@@ -474,18 +411,19 @@ export const AdminLayout: React.FC = () => {
                 fontSize: '12px',
                 color: '#ffffff',
                 fontWeight: 700,
+                flexShrink: 0,
               }}
             >
               {user?.username ? user.username.charAt(0).toUpperCase() : 'A'}
             </div>
-            <div style={{ display: 'flex', flexDirection: 'column' }}>
+            <div className="admin-hide-md" style={{ display: 'flex', flexDirection: 'column' }}>
               <span
                 data-testid="header-admin-username"
                 style={{
-                  fontSize: '0.82rem',
+                  fontSize: '0.8rem',
                   fontWeight: 600,
                   color: '#f4f4f5',
-                  maxWidth: '140px',
+                  maxWidth: '120px',
                   overflow: 'hidden',
                   textOverflow: 'ellipsis',
                   whiteSpace: 'nowrap',
@@ -493,7 +431,7 @@ export const AdminLayout: React.FC = () => {
               >
                 {user?.username || 'admin'}
               </span>
-              <span style={{ fontSize: '0.68rem', color: '#10b981', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+              <span style={{ fontSize: '0.66rem', color: '#10b981', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
                 Admin
               </span>
             </div>
@@ -503,6 +441,7 @@ export const AdminLayout: React.FC = () => {
             type="button"
             onClick={handleLogout}
             title="Sign out"
+            aria-label="Sign out"
             style={{
               background: 'none',
               border: 'none',
@@ -519,127 +458,159 @@ export const AdminLayout: React.FC = () => {
       </header>
 
       {/* Main Body */}
-      <div style={{ display: 'flex', flex: 1, minHeight: 'calc(100vh - 64px)' }}>
-        {/* Sidebar */}
-        <aside
-          style={{
-            width: '250px',
-            backgroundColor: '#121214',
-            borderRight: '1px solid #27272a',
-            padding: '20px 14px',
-            display: 'flex',
-            flexDirection: 'column',
-            justifyContent: 'space-between',
-            flexShrink: 0,
-          }}
-          className={`admin-sidebar ${mobileMenuOpen ? 'open' : ''}`}
-        >
-          <nav style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-            <div
-              style={{
-                fontSize: '0.7rem',
-                textTransform: 'uppercase',
-                fontWeight: 700,
-                color: '#71717a',
-                padding: '0 12px 10px 12px',
-                letterSpacing: '0.5px',
-              }}
-            >
-              Management Modules
-            </div>
-
-            {navItems.map((item) => (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                end={item.end}
-                onClick={() => {
-                  setMobileMenuOpen(false);
-                  if (item.to === '/admin/messages') {
-                    sessionStorage.setItem('admin_msg_popup_dismissed', 'true');
-                    setShowMessagePopup(false);
-                  }
-                }}
-                style={({ isActive }) => ({
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: '10px',
-                  padding: '10px 14px',
-                  borderRadius: '10px',
-                  textDecoration: 'none',
-                  fontSize: '0.88rem',
-                  fontWeight: isActive ? 600 : 500,
-                  color: isActive ? '#ffffff' : '#a1a1aa',
-                  backgroundColor: isActive ? '#2563eb' : 'transparent',
-                  transition: 'all 0.15s ease',
-                })}
-              >
-                <span style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                  <i className={item.icon} style={{ width: '18px', textAlign: 'center' }}></i>
-                  <span>{item.label}</span>
-                </span>
-                {typeof item.badge === 'number' && item.badge > 0 && (
-                  <span
-                    data-testid="sidebar-unread-badge"
-                    style={{
-                      minWidth: '20px',
-                      height: '20px',
-                      padding: '0 6px',
-                      borderRadius: '999px',
-                      backgroundColor: location.pathname.startsWith('/admin/messages')
-                        ? '#ffffff'
-                        : '#3b82f6',
-                      color: location.pathname.startsWith('/admin/messages')
-                        ? '#1d4ed8'
-                        : '#ffffff',
-                      fontSize: '0.72rem',
-                      fontWeight: 700,
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                    }}
-                  >
-                    {item.badge}
-                  </span>
-                )}
-              </NavLink>
-            ))}
-          </nav>
-
+      <div style={{ display: 'flex', flex: 1, minHeight: 'calc(100vh - 64px)', position: 'relative' }}>
+        {mobileMenuOpen && (
           <div
-            style={{
-              padding: '14px',
-              backgroundColor: '#18181b',
-              borderRadius: '12px',
-              border: '1px solid #27272a',
-              fontSize: '0.75rem',
-              color: '#71717a',
-              marginTop: '16px',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#10b981', marginBottom: '4px', fontWeight: 600 }}>
-              <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: '#10b981' }}></span>
-              Portfolio Store Active
+            className="admin-sidebar-backdrop"
+            onClick={() => setMobileMenuOpen(false)}
+            aria-hidden="true"
+          />
+        )}
+
+        {/* Sidebar */}
+        <aside className={`admin-sidebar ${mobileMenuOpen ? 'open' : ''}`}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            {/* Search Filter */}
+            <div style={{ position: 'relative' }}>
+              <i
+                className="fas fa-search"
+                style={{
+                  position: 'absolute',
+                  left: '11px',
+                  top: '50%',
+                  transform: 'translateY(-50%)',
+                  color: '#71717a',
+                  fontSize: '12px',
+                  pointerEvents: 'none',
+                }}
+              ></i>
+              <input
+                type="text"
+                value={sidebarSearch}
+                onChange={(e) => setSidebarSearch(e.target.value)}
+                placeholder="Search sections..."
+                aria-label="Search admin sections"
+                style={{
+                  width: '100%',
+                  padding: '8px 10px 8px 30px',
+                  backgroundColor: '#18181b',
+                  border: '1px solid #27272a',
+                  borderRadius: '8px',
+                  color: '#f4f4f5',
+                  fontSize: '0.82rem',
+                  outline: 'none',
+                  boxSizing: 'border-box',
+                }}
+              />
             </div>
-            <span>Server-Persisted Data</span>
+
+            <nav style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              {filteredGroups.map((group) => {
+                const isCollapsed = Boolean(collapsedGroups[group.id]) && !sidebarSearch.trim();
+                return (
+                  <div key={group.id}>
+                    <button
+                      type="button"
+                      onClick={() => toggleGroup(group.id)}
+                      style={{
+                        width: '100%',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        background: 'none',
+                        border: 'none',
+                        padding: '4px 10px',
+                        fontSize: '0.68rem',
+                        textTransform: 'uppercase',
+                        fontWeight: 700,
+                        color: '#71717a',
+                        letterSpacing: '0.5px',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <span>{group.title}</span>
+                      <i
+                        className={`fas fa-chevron-${isCollapsed ? 'right' : 'down'}`}
+                        style={{ fontSize: '9px' }}
+                      ></i>
+                    </button>
+
+                    {!isCollapsed && (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', marginTop: '3px' }}>
+                        {group.items.map((item) => (
+                          <NavLink
+                            key={item.to}
+                            to={item.to}
+                            end={item.end}
+                            onClick={() => {
+                              setMobileMenuOpen(false);
+                              if (item.to === '/admin/messages') {
+                                sessionStorage.setItem('admin_msg_popup_dismissed', 'true');
+                                setShowMessagePopup(false);
+                              }
+                            }}
+                            style={({ isActive }) => ({
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              gap: '10px',
+                              padding: '8px 12px',
+                              borderRadius: '9px',
+                              textDecoration: 'none',
+                              fontSize: '0.84rem',
+                              fontWeight: isActive ? 600 : 500,
+                              color: isActive ? '#ffffff' : '#a1a1aa',
+                              backgroundColor: isActive ? '#2563eb' : 'transparent',
+                            })}
+                          >
+                            <span style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+                              <i className={item.icon} style={{ width: '16px', textAlign: 'center', flexShrink: 0 }}></i>
+                              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                {item.label}
+                              </span>
+                            </span>
+                            {typeof item.badge === 'number' && item.badge > 0 && (
+                              <span
+                                data-testid="sidebar-unread-badge"
+                                style={{
+                                  minWidth: '18px',
+                                  height: '18px',
+                                  padding: '0 5px',
+                                  borderRadius: '999px',
+                                  backgroundColor: location.pathname.startsWith('/admin/messages')
+                                    ? '#ffffff'
+                                    : '#3b82f6',
+                                  color: location.pathname.startsWith('/admin/messages')
+                                    ? '#1d4ed8'
+                                    : '#ffffff',
+                                  fontSize: '0.68rem',
+                                  fontWeight: 700,
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                }}
+                              >
+                                {item.badge}
+                              </span>
+                            )}
+                          </NavLink>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </nav>
           </div>
         </aside>
 
         {/* Content Outlet */}
-        <main
-          style={{
-            flex: 1,
-            backgroundColor: '#09090b',
-            padding: '28px 32px',
-            overflowY: 'auto',
-          }}
-        >
+        <main className="admin-main-content">
           <Outlet />
         </main>
       </div>
 
-      {/* Login / Real-Time Unread Visitor Message Notification Popup */}
+      {/* Unread Message Notification Popup */}
       {showMessagePopup && unreadCount > 0 && (
         <div
           role="dialog"

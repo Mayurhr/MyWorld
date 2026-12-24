@@ -42,6 +42,53 @@ export interface SocialLinkItem {
   updatedAt?: string;
 }
 
+export interface ExperienceItem {
+  id: string;
+  role: string;
+  organization: string;
+  type?: string;
+  location?: string;
+  startDate: string;
+  endDate: string;
+  current?: boolean;
+  description?: string;
+  highlights?: string[];
+  technologies?: string[];
+  order: number;
+  status: 'draft' | 'published';
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface SiteSettings {
+  id: string;
+  siteTitle?: string;
+  showAbout: boolean;
+  showEducation: boolean;
+  showSkills: boolean;
+  showExperience: boolean;
+  showCertificates: boolean;
+  showProjects: boolean;
+  showContact: boolean;
+  showAiAssistant: boolean;
+  updatedAt?: string;
+}
+
+export const DEFAULT_EXPERIENCES: ExperienceItem[] = [];
+
+export const DEFAULT_SITE_SETTINGS: SiteSettings = {
+  id: 'main',
+  siteTitle: 'Mayur H R Portfolio',
+  showAbout: true,
+  showEducation: true,
+  showSkills: true,
+  showExperience: true,
+  showCertificates: true,
+  showProjects: true,
+  showContact: true,
+  showAiAssistant: true,
+};
+
 export const DEFAULT_QUALIFICATIONS: QualificationItem[] = [
   {
     id: 'qual_001',

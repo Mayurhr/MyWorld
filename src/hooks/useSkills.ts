@@ -1,29 +1,39 @@
-import { useState, useEffect } from 'react';
-import { getSkills, SkillCategoryItem } from '../services/portfolioService';
+import { useState, useEffect, useCallback } from 'react';
+import {
+  getSkills,
+  SkillCategoryItem,
+  PORTFOLIO_UPDATED_EVENT,
+} from '../services/portfolioService';
 import { DEFAULT_SKILL_CATEGORIES } from '../data/portfolioDefaults';
 
 export function useSkills() {
   const [skillCategories, setSkillCategories] = useState<SkillCategoryItem[]>(DEFAULT_SKILL_CATEGORIES);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    let mounted = true;
-    getSkills(false)
-      .then((data) => {
-        if (mounted) {
-          if (data) setSkillCategories(data);
-          setLoading(false);
-        }
-      })
-      .catch((err) => {
-        console.warn('Error loading skills:', err);
-        if (mounted) setLoading(false);
-      });
-
-    return () => {
-      mounted = false;
-    };
+  const load = useCallback(async () => {
+    try {
+      const data = await getSkills(false);
+      if (Array.isArray(data)) {
+        setSkillCategories(data);
+      }
+    } catch (err) {
+      console.warn('Error loading skills:', err);
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
-  return { skillCategories, loading };
+  useEffect(() => {
+    load();
+    const handler = (e: Event) => {
+      const scope = (e as CustomEvent<{ scope?: string }>).detail?.scope;
+      if (!scope || scope === 'all' || scope === 'skills') {
+        load();
+      }
+    };
+    window.addEventListener(PORTFOLIO_UPDATED_EVENT, handler);
+    return () => window.removeEventListener(PORTFOLIO_UPDATED_EVENT, handler);
+  }, [load]);
+
+  return { skillCategories, loading, refresh: load };
 }

@@ -1,6 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
+import { Globe, Mail, MapPin, Phone, Send, Loader2 } from 'lucide-react';
 import { useSocialLinks } from '../hooks/useSocialLinks';
 import { analytics } from '../services/analytics';
+import { isSafeHttpOrLocalUrl } from '../utils/drive';
 
 interface FormState {
   name: string;
@@ -10,14 +12,20 @@ interface FormState {
   hp_website?: string; // Honeypot field for spam prevention
 }
 
-const SUBJECT_SUGGESTIONS: string[] = [
-  'Project',
-  'Internship',
-  'Job',
-  'Tech Discussion',
-  'Freelance',
-  'Enquiry',
-  'Hello',
+interface SubjectChip {
+  label: string;
+  icon: string;
+}
+
+const SUBJECT_OPTIONS: SubjectChip[] = [
+  { label: 'Project Collaboration', icon: 'fas fa-laptop-code' },
+  { label: 'Internship', icon: 'fas fa-user-graduate' },
+  { label: 'Job Opportunity', icon: 'fas fa-briefcase' },
+  { label: 'Technical Discussion', icon: 'fas fa-comments' },
+  { label: 'Research Discussion', icon: 'fas fa-book-open' },
+  { label: 'Freelance', icon: 'fas fa-rocket' },
+  { label: 'General Enquiry', icon: 'fas fa-envelope-open-text' },
+  { label: 'Other', icon: 'fas fa-pen' },
 ];
 
 const CONVERSATION_PROMPTS: string[] = [
@@ -36,6 +44,8 @@ export const ContactSection: React.FC = () => {
     message: '',
     hp_website: '',
   });
+  const [selectedChip, setSelectedChip] = useState<string>('');
+  const customSubjectRef = useRef<HTMLInputElement>(null);
 
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [submissionStatus, setSubmissionStatus] = useState<'idle' | 'success' | 'error'>('idle');
@@ -47,8 +57,20 @@ export const ContactSection: React.FC = () => {
     analytics.trackSocialClick(platform, url);
   };
 
-  const handleSelectSubjectSuggestion = (suggestion: string) => {
-    setFormData((prev) => ({ ...prev, subject: suggestion }));
+  const handleSelectSubjectChip = (label: string) => {
+    setSelectedChip(label);
+    if (label === 'Other') {
+      setFormData((prev) => ({
+        ...prev,
+        subject: SUBJECT_OPTIONS.some((o) => o.label === prev.subject) ? '' : prev.subject,
+      }));
+      window.setTimeout(() => {
+        customSubjectRef.current?.focus();
+      }, 30);
+    } else {
+      setFormData((prev) => ({ ...prev, subject: label }));
+    }
+
     if (submissionStatus === 'error') {
       setSubmissionStatus('idle');
       setFeedbackMessage('');
@@ -58,7 +80,6 @@ export const ContactSection: React.FC = () => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    // Prevent accidental rapid duplicate submissions while request is in flight
     if (submitLockRef.current || isSubmitting) {
       return;
     }
@@ -87,7 +108,11 @@ export const ContactSection: React.FC = () => {
     const trimmedSubject = formData.subject.trim();
     if (!trimmedSubject || trimmedSubject.length < 2) {
       setSubmissionStatus('error');
-      setFeedbackMessage('Please enter a subject or select a topic above.');
+      setFeedbackMessage(
+        selectedChip === 'Other'
+          ? 'Please enter your custom subject.'
+          : 'Please choose a subject topic or select Other to write your own.'
+      );
       return;
     }
 
@@ -123,6 +148,7 @@ export const ContactSection: React.FC = () => {
           email: trimmedEmail,
           subject: trimmedSubject,
           message: trimmedMessage,
+          hp_website: formData.hp_website || '',
         }),
       });
 
@@ -134,11 +160,24 @@ export const ContactSection: React.FC = () => {
 
       lastSubmittedSignatureRef.current = { signature: currentSignature, at: Date.now() };
       setSubmissionStatus('success');
-      setFeedbackMessage(
-        data.message || 'Thank you for reaching out! Your message has been sent successfully.'
-      );
+      if (data.emailSent === true || data.emailStatus === 'sent') {
+        setFeedbackMessage(
+          data.message || 'Thank you for reaching out! Your message has been saved and emailed.'
+        );
+      } else if (data.emailStatus === 'failed') {
+        setFeedbackMessage(
+          data.message ||
+            'Your message was saved in my inbox, though the email notification could not be sent right now.'
+        );
+      } else {
+        setFeedbackMessage(
+          data.message ||
+            'Thank you for reaching out! Your message has been saved in my inbox.'
+        );
+      }
       analytics.trackContactSubmit('success', trimmedSubject);
       setFormData({ name: '', email: '', subject: '', message: '', hp_website: '' });
+      setSelectedChip('');
     } catch (err: any) {
       setSubmissionStatus('error');
       setFeedbackMessage(err.message || 'An error occurred while sending. Please try again.');
@@ -149,453 +188,272 @@ export const ContactSection: React.FC = () => {
     }
   };
 
-  const renderSocialIcon = (link: { icon: string; platform: string }) => {
-    const isLeetCode =
-      link.platform.toLowerCase() === 'leetcode' ||
-      link.icon.toLowerCase() === 'leetcode';
+  const renderSocialIcon = (link: { icon: string; platform: string; url?: string }) => {
+    const key = `${link.platform || ''} ${link.icon || ''} ${link.url || ''}`.toLowerCase();
 
-    if (isLeetCode) {
+    if (key.includes('leetcode')) {
       return (
-        <span id="leetcodeIcon" style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
-          <svg
-            role="img"
-            viewBox="0 0 24 24"
-            width="20"
-            height="20"
-            fill="currentColor"
-            xmlns="http://www.w3.org/2000/svg"
-            aria-hidden="true"
-          >
-            <path d="M13.483 0a1.374 1.374 0 0 0-.961.438L7.116 6.226l-3.854 4.126a5.266 5.266 0 0 0-1.209 2.104 5.35 5.35 0 0 0-.125.513 5.527 5.527 0 0 0 .062 2.362 5.83 5.83 0 0 0 .349 1.017 5.938 5.938 0 0 0 1.271 1.818l4.277 4.193.039.038c2.248 2.165 5.852 2.133 8.063-.074l2.396-2.392c.54-.54.54-1.414.003-1.955a1.378 1.378 0 0 0-1.951-.003l-2.396 2.392a3.021 3.021 0 0 1-4.205.038l-.02-.019-4.276-4.193c-.652-.64-.972-1.469-.948-2.263a2.68 2.68 0 0 1 .066-.523 2.545 2.545 0 0 1 .619-1.164L9.13 8.114c1.058-1.134 3.204-1.27 4.43-.278l3.501 2.831c.593.48 1.461.387 1.94-.207a1.384 1.384 0 0 0-.207-1.943l-3.5-2.831c-.8-.647-1.766-1.045-2.774-1.202l2.015-2.158A1.384 1.384 0 0 0 13.483 0zm-2.866 12.815a1.38 1.38 0 0 0-1.38 1.382 1.38 1.38 0 0 0 1.38 1.382H20.79a1.38 1.38 0 0 0 1.38-1.382 1.38 1.38 0 0 0-1.38-1.382z" />
-          </svg>
-        </span>
+        <svg
+          role="img"
+          viewBox="0 0 24 24"
+          width="17"
+          height="17"
+          fill="currentColor"
+          xmlns="http://www.w3.org/2000/svg"
+          aria-hidden="true"
+        >
+          <path d="M13.483 0a1.374 1.374 0 0 0-.961.438L7.116 6.226l-3.854 4.126a5.266 5.266 0 0 0-1.209 2.104 5.35 5.35 0 0 0-.125.513 5.527 5.527 0 0 0 .062 2.362 5.83 5.83 0 0 0 .349 1.017 5.938 5.938 0 0 0 1.271 1.818l4.277 4.193.039.038c2.248 2.165 5.852 2.133 8.063-.074l2.396-2.392c.54-.54.54-1.414.003-1.955a1.378 1.378 0 0 0-1.951-.003l-2.396 2.392a3.021 3.021 0 0 1-4.205.038l-.02-.019-4.276-4.193c-.652-.64-.972-1.469-.948-2.263a2.68 2.68 0 0 1 .066-.523 2.545 2.545 0 0 1 .619-1.164L9.13 8.114c1.058-1.134 3.204-1.27 4.43-.278l3.501 2.831c.593.48 1.461.387 1.94-.207a1.384 1.384 0 0 0-.207-1.943l-3.5-2.831c-.8-.647-1.766-1.045-2.774-1.202l2.015-2.158A1.384 1.384 0 0 0 13.483 0zm-2.866 12.815a1.38 1.38 0 0 0-1.38 1.382 1.38 1.38 0 0 0 1.38 1.382H20.79a1.38 1.38 0 0 0 1.38-1.382 1.38 1.38 0 0 0-1.38-1.382z" />
+        </svg>
       );
     }
 
-    if (link.icon.startsWith('fa-') || link.icon.startsWith('fab ') || link.icon.startsWith('fas ')) {
-      return <i className={link.icon} style={{ fontSize: '18px' }}></i>;
+    if (key.includes('linkedin')) {
+      return <i className="fab fa-linkedin-in" aria-hidden="true"></i>;
+    }
+    if (key.includes('github')) {
+      return <i className="fab fa-github" aria-hidden="true"></i>;
+    }
+    if (key.includes('instagram')) {
+      return <i className="fab fa-instagram" aria-hidden="true"></i>;
+    }
+    if (key.includes('whatsapp') || key.includes('wa.me')) {
+      return <i className="fab fa-whatsapp" aria-hidden="true"></i>;
+    }
+    if (key.includes('twitter') || key.includes('x.com')) {
+      return <i className="fab fa-x-twitter" aria-hidden="true"></i>;
+    }
+    if (key.includes('youtube')) {
+      return <i className="fab fa-youtube" aria-hidden="true"></i>;
+    }
+    if (key.includes('location') || key.includes('maps.google') || key.includes('google.com/maps')) {
+      return <MapPin size={17} strokeWidth={2} aria-hidden="true" />;
+    }
+    if (key.includes('mail') || key.includes('email') || key.startsWith('mailto:') || key.includes('mailto:')) {
+      return <Mail size={17} strokeWidth={2} aria-hidden="true" />;
+    }
+    if (key.includes('call') || key.includes('phone') || key.includes('tel:')) {
+      return <Phone size={17} strokeWidth={2} aria-hidden="true" />;
+    }
+    if (link.icon && (link.icon.startsWith('fa-') || link.icon.startsWith('fab ') || link.icon.startsWith('fas ') || link.icon.startsWith('far '))) {
+      return <i className={link.icon} aria-hidden="true"></i>;
     }
 
-    return (
-      <ion-icon
-        name={link.icon}
-        style={{ fontSize: '20px' }}
-      ></ion-icon>
-    );
+    return <Globe size={17} strokeWidth={2} aria-hidden="true" />;
   };
 
   return (
-    <section id="contact">
-      <article className="about active" data-page="about">
+    <section id="contact" className="contact-crisp-section">
+      <article className="about active contact-crisp-article" data-page="about">
         {/* Section Header */}
         <header style={{ marginBottom: '20px' }}>
           <h2 className="h2 article-title">Get In Touch</h2>
         </header>
 
-        {/* Two-Column Grid: Form on Left, Conversation Prompts on Right */}
-        <div className="contact-two-column-layout">
-          {/* LEFT SIDE: Message Form Panel */}
-          <div
-            className="contact-form-panel"
-            style={{
-              backgroundColor: 'rgba(255, 255, 255, 0.04)',
-              backdropFilter: 'blur(6px)',
-              border: '1px solid rgba(255, 255, 255, 0.08)',
-              borderRadius: '16px',
-              padding: '28px',
-              boxShadow: '0 8px 24px rgba(0, 0, 0, 0.2)',
-              margin: 0,
-            }}
-          >
-            <h3
-              style={{
-                color: 'var(--white-2)',
-                fontSize: '1.25rem',
-                fontWeight: 600,
-                margin: '0 0 20px 0',
-              }}
-            >
-              Send a Message
-            </h3>
+        {/* Two-Column Crisp Layout */}
+        <div className="contact-two-column-layout contact-compact-layout">
+          {/* LEFT SIDE: Crisp Message Form Panel */}
+          <div className="contact-form-panel contact-compact-panel">
+            <h3 className="contact-compact-title">Send a Message</h3>
 
-          <form onSubmit={handleSubmit} noValidate style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-            {/* Honeypot field (hidden from normal visitors) */}
-            <div style={{ display: 'none' }} aria-hidden="true">
-              <input
-                type="text"
-                name="hp_website"
-                value={formData.hp_website}
-                onChange={(e) => setFormData({ ...formData, hp_website: e.target.value })}
-                tabIndex={-1}
-                autoComplete="off"
-              />
-            </div>
-
-            {/* Row 1: Name and Email */}
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
-                gap: '16px',
-              }}
-            >
-              <div>
-                <label
-                  htmlFor="contact-name"
-                  style={{
-                    display: 'block',
-                    fontSize: '0.85rem',
-                    color: 'var(--light-gray)',
-                    marginBottom: '8px',
-                    fontWeight: 500,
-                  }}
-                >
-                  Your Name <span style={{ color: '#f87171' }}>*</span>
-                </label>
+            <form onSubmit={handleSubmit} noValidate className="contact-compact-form">
+              {/* Honeypot field */}
+              <div style={{ display: 'none' }} aria-hidden="true">
                 <input
-                  id="contact-name"
                   type="text"
-                  required
-                  value={formData.name}
-                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                  placeholder="e.g. John Doe"
-                  style={{
-                    width: '100%',
-                    padding: '12px 16px',
-                    backgroundColor: 'rgba(255, 255, 255, 0.05)',
-                    border: '1px solid rgba(255, 255, 255, 0.15)',
-                    borderRadius: '10px',
-                    color: '#ffffff',
-                    fontSize: '0.92rem',
-                    outline: 'none',
-                    boxSizing: 'border-box',
-                    transition: 'border-color 0.2s ease',
-                  }}
+                  name="hp_website"
+                  value={formData.hp_website}
+                  onChange={(e) => setFormData({ ...formData, hp_website: e.target.value })}
+                  tabIndex={-1}
+                  autoComplete="off"
                 />
               </div>
 
+              {/* Row 1: Name and Email */}
+              <div className="contact-compact-row">
+                <div>
+                  <label htmlFor="contact-name" className="contact-compact-label">
+                    Your Name <span className="contact-req">*</span>
+                  </label>
+                  <input
+                    id="contact-name"
+                    type="text"
+                    required
+                    value={formData.name}
+                    onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                    placeholder="e.g. John Doe"
+                    className="contact-compact-input"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="contact-email" className="contact-compact-label">
+                    Your Email <span className="contact-req">*</span>
+                  </label>
+                  <input
+                    id="contact-email"
+                    type="email"
+                    required
+                    value={formData.email}
+                    onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                    placeholder="e.g. john@example.com"
+                    className="contact-compact-input"
+                  />
+                </div>
+              </div>
+
+              {/* Subject Chips */}
               <div>
-                <label
-                  htmlFor="contact-email"
-                  style={{
-                    display: 'block',
-                    fontSize: '0.85rem',
-                    color: 'var(--light-gray)',
-                    marginBottom: '8px',
-                    fontWeight: 500,
-                  }}
+                <span className="contact-compact-label">
+                  Subject <span className="contact-req">*</span>
+                </span>
+
+                <div
+                  className="subject-chips-row"
+                  role="radiogroup"
+                  aria-label="Subject topic options"
                 >
-                  Your Email <span style={{ color: '#f87171' }}>*</span>
+                  {SUBJECT_OPTIONS.map((option) => {
+                    const isSelected =
+                      selectedChip === option.label ||
+                      (option.label !== 'Other' &&
+                        formData.subject.trim().toLowerCase() === option.label.toLowerCase());
+                    return (
+                      <button
+                        key={option.label}
+                        type="button"
+                        role="radio"
+                        aria-checked={isSelected}
+                        className={`subject-chip-btn ${isSelected ? 'active' : ''}`}
+                        onClick={() => handleSelectSubjectChip(option.label)}
+                      >
+                        <i className={option.icon} aria-hidden="true"></i>
+                        <span>{option.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {selectedChip === 'Other' && (
+                  <input
+                    ref={customSubjectRef}
+                    id="contact-subject"
+                    type="text"
+                    required
+                    value={formData.subject}
+                    onChange={(e) => setFormData({ ...formData, subject: e.target.value })}
+                    placeholder="Type your custom subject..."
+                    className="contact-compact-input"
+                    style={{ marginTop: '8px' }}
+                    aria-label="Custom subject"
+                  />
+                )}
+              </div>
+
+              {/* Message Textarea */}
+              <div className="contact-message-field">
+                <label htmlFor="contact-message" className="contact-compact-label">
+                  Message <span className="contact-req">*</span>
                 </label>
-                <input
-                  id="contact-email"
-                  type="email"
+                <textarea
+                  id="contact-message"
+                  rows={4}
                   required
-                  value={formData.email}
-                  onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                  placeholder="e.g. john@example.com"
-                  style={{
-                    width: '100%',
-                    padding: '12px 16px',
-                    backgroundColor: 'rgba(255, 255, 255, 0.05)',
-                    border: '1px solid rgba(255, 255, 255, 0.15)',
-                    borderRadius: '10px',
-                    color: '#ffffff',
-                    fontSize: '0.92rem',
-                    outline: 'none',
-                    boxSizing: 'border-box',
-                  }}
+                  value={formData.message}
+                  onChange={(e) => setFormData({ ...formData, message: e.target.value })}
+                  placeholder="Write your message here..."
+                  className="contact-compact-input contact-compact-textarea"
                 />
               </div>
+
+              {/* Accent Submit Button */}
+              <div className="contact-submit-row">
+                <button
+                  type="submit"
+                  disabled={isSubmitting}
+                  className="contact-compact-submit"
+                >
+                  {isSubmitting ? (
+                    <>
+                      <Loader2 size={16} className="contact-btn-spin" aria-hidden="true" />
+                      <span>Sending...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Send size={16} aria-hidden="true" />
+                      <span>Send Message</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </form>
+
+            {/* Feedback Banner */}
+            {submissionStatus !== 'idle' && (
+              <div
+                role={submissionStatus === 'error' ? 'alert' : 'status'}
+                className={`contact-feedback-banner ${submissionStatus}`}
+              >
+                <i
+                  className={
+                    submissionStatus === 'success' ? 'fas fa-check-circle' : 'fas fa-exclamation-triangle'
+                  }
+                  aria-hidden="true"
+                ></i>
+                <span>{feedbackMessage}</span>
+              </div>
+            )}
+          </div>
+
+          {/* RIGHT SIDE: Have Something in Mind? & Connect With Me */}
+          <div
+            className="contact-prompts-card contact-compact-side"
+            role="region"
+            aria-label="Conversation prompts and social links"
+          >
+            <div>
+              <div className="contact-prompts-header">
+                <span className="contact-prompts-dot" aria-hidden="true"></span>
+                <h3 className="contact-prompts-heading">Have something in mind?</h3>
+              </div>
+              <ul className="contact-prompts-list">
+                {CONVERSATION_PROMPTS.map((prompt) => (
+                  <li key={prompt} className="contact-prompt-item">
+                    <i className="fas fa-comment-dots" aria-hidden="true"></i>
+                    <span>{prompt}</span>
+                  </li>
+                ))}
+              </ul>
             </div>
 
-            {/* Subject with Ready-Made Suggestions */}
-            <div>
-              <label
-                htmlFor="contact-subject"
-                style={{
-                  display: 'block',
-                  fontSize: '0.85rem',
-                  color: 'var(--light-gray)',
-                  marginBottom: '8px',
-                  fontWeight: 500,
-                }}
-              >
-                Subject <span style={{ color: '#f87171' }}>*</span>
-              </label>
-
-              <div
-                className="subject-suggestions-group"
-                role="group"
-                aria-label="Subject topic suggestions"
-              >
-                {SUBJECT_SUGGESTIONS.map((topic) => {
-                  const isSelected =
-                    formData.subject.trim().toLowerCase() === topic.toLowerCase();
-                  return (
-                    <button
-                      key={topic}
-                      type="button"
-                      className={`subject-suggestion-btn ${isSelected ? 'active' : ''}`}
-                      aria-pressed={isSelected}
-                      onClick={() => handleSelectSubjectSuggestion(topic)}
-                    >
-                      {topic}
-                    </button>
-                  );
-                })}
+            <div className="contact-prompts-connect">
+              <div className="contact-connect-heading-row">
+                <i className="fas fa-share-nodes" aria-hidden="true"></i>
+                <h4>Connect With Me</h4>
               </div>
 
-              <input
-                id="contact-subject"
-                type="text"
-                required
-                value={formData.subject}
-                onChange={(e) => setFormData({ ...formData, subject: e.target.value })}
-                placeholder="Choose a topic above or type your own subject..."
-                style={{
-                  width: '100%',
-                  padding: '12px 16px',
-                  backgroundColor: 'rgba(255, 255, 255, 0.05)',
-                  border: '1px solid rgba(255, 255, 255, 0.15)',
-                  borderRadius: '10px',
-                  color: '#ffffff',
-                  fontSize: '0.92rem',
-                  outline: 'none',
-                  boxSizing: 'border-box',
-                }}
-              />
-            </div>
-
-            {/* Message */}
-            <div>
-              <label
-                htmlFor="contact-message"
-                style={{
-                  display: 'block',
-                  fontSize: '0.85rem',
-                  color: 'var(--light-gray)',
-                  marginBottom: '8px',
-                  fontWeight: 500,
-                }}
-              >
-                Message <span style={{ color: '#f87171' }}>*</span>
-              </label>
-              <textarea
-                id="contact-message"
-                rows={5}
-                required
-                value={formData.message}
-                onChange={(e) => setFormData({ ...formData, message: e.target.value })}
-                placeholder="Write your message here..."
-                style={{
-                  width: '100%',
-                  padding: '14px 16px',
-                  backgroundColor: 'rgba(255, 255, 255, 0.05)',
-                  border: '1px solid rgba(255, 255, 255, 0.15)',
-                  borderRadius: '10px',
-                  color: '#ffffff',
-                  fontSize: '0.92rem',
-                  lineHeight: '1.6',
-                  outline: 'none',
-                  resize: 'vertical',
-                  boxSizing: 'border-box',
-                  fontFamily: 'inherit',
-                }}
-              />
-            </div>
-
-            {/* Submit Button */}
-            <button
-              type="submit"
-              disabled={isSubmitting}
-              style={{
-                width: '100%',
-                padding: '14px 24px',
-                background: isSubmitting
-                  ? '#4b5563'
-                  : 'linear-gradient(135deg, #6366f1 0%, #a855f7 100%)',
-                color: '#ffffff',
-                border: 'none',
-                borderRadius: '10px',
-                fontSize: '0.95rem',
-                fontWeight: 600,
-                cursor: isSubmitting ? 'not-allowed' : 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: '10px',
-                boxShadow: '0 4px 15px rgba(99, 102, 241, 0.35)',
-                transition: 'all 0.25s ease',
-                marginTop: '4px',
-              }}
-            >
-              {isSubmitting ? (
-                <>
-                  <i className="fas fa-spinner fa-spin" aria-hidden="true"></i>
-                  <span>Sending Message...</span>
-                </>
-              ) : (
-                <>
-                  <i className="fas fa-paper-plane" aria-hidden="true"></i>
-                  <span>Send Message</span>
-                </>
-              )}
-            </button>
-          </form>
-
-          {/* Feedback Banner */}
-          {submissionStatus !== 'idle' && (
-            <div
-              role={submissionStatus === 'error' ? 'alert' : 'status'}
-              style={{
-                marginTop: '16px',
-                padding: '12px 16px',
-                borderRadius: '10px',
-                fontSize: '0.9rem',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '10px',
-                backgroundColor:
-                  submissionStatus === 'success' ? 'rgba(16, 185, 129, 0.15)' : 'rgba(239, 68, 68, 0.15)',
-                border: `1px solid ${submissionStatus === 'success' ? '#10b981' : '#ef4444'}`,
-                color: submissionStatus === 'success' ? '#34d399' : '#fca5a5',
-              }}
-            >
-              <i
-                className={
-                  submissionStatus === 'success' ? 'fas fa-check-circle' : 'fas fa-exclamation-triangle'
-                }
-                style={{ fontSize: '18px', flexShrink: 0 }}
-                aria-hidden="true"
-              ></i>
-              <span>{feedbackMessage}</span>
-            </div>
-          )}
-        </div>
-
-        {/* RIGHT SIDE: Have Something in Mind? conversation prompts & Connect With Me */}
-        <div
-          className="contact-prompts-card"
-          role="region"
-          aria-label="Conversation prompts and social links"
-          style={{
-            display: 'flex',
-            flexDirection: 'column',
-            justifyContent: 'space-between',
-            height: '100%',
-          }}
-        >
-          {/* Upper Section: Conversation Prompts */}
-          <div>
-            <div className="contact-prompts-header">
-              <span className="contact-prompts-dot" aria-hidden="true"></span>
-              <h3 className="contact-prompts-heading">Have something in mind?</h3>
-            </div>
-            <ul className="contact-prompts-list">
-              {CONVERSATION_PROMPTS.map((prompt, idx) => (
-                <li
-                  key={prompt}
-                  className="contact-prompt-item"
-                  style={{ '--prompt-i': idx } as React.CSSProperties}
-                >
-                  <i className="fas fa-comment-dots" aria-hidden="true"></i>
-                  <span>{prompt}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-
-          {/* Lower Section: Connect With Me Social Links */}
-          <div
-            className="contact-prompts-connect"
-            style={{
-              marginTop: '28px',
-              paddingTop: '20px',
-              borderTop: '1px solid rgba(255, 255, 255, 0.08)',
-            }}
-          >
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-                marginBottom: '14px',
-              }}
-            >
-              <i
-                className="fas fa-share-nodes"
-                style={{ color: 'var(--orange-yellow-crayola)', fontSize: '0.9rem' }}
-                aria-hidden="true"
-              ></i>
-              <h4
-                style={{
-                  color: 'var(--white-2)',
-                  fontSize: '0.95rem',
-                  fontWeight: 600,
-                  letterSpacing: '0.3px',
-                  margin: 0,
-                }}
-              >
-                Connect With Me
-              </h4>
-            </div>
-
-            <div
-              className="social-icons"
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '12px',
-                flexWrap: 'wrap',
-              }}
-            >
-              {socialLinks
-                .filter((link) => link.isActive !== false)
-                .map((link) => (
-                  <a
-                    key={link.id}
-                    href={link.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="social-icon"
-                    title={link.title || link.platform}
-                    aria-label={link.title || link.platform}
-                    onClick={() => handleSocialClick(link.platform, link.url)}
-                    style={{
-                      width: '42px',
-                      height: '42px',
-                      borderRadius: '50%',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      backgroundColor: 'rgba(255, 255, 255, 0.08)',
-                      border: '1px solid rgba(255, 255, 255, 0.15)',
-                      color: '#ffffff',
-                      transition: 'all 0.3s ease',
-                      textDecoration: 'none',
-                    }}
-                    onMouseEnter={(e) => {
-                      e.currentTarget.style.transform = 'translateY(-3px) scale(1.08)';
-                      e.currentTarget.style.backgroundColor = 'rgba(99, 102, 241, 0.3)';
-                      e.currentTarget.style.borderColor = 'rgba(99, 102, 241, 0.5)';
-                      e.currentTarget.style.boxShadow = '0 6px 16px rgba(99, 102, 241, 0.4)';
-                    }}
-                    onMouseLeave={(e) => {
-                      e.currentTarget.style.transform = 'translateY(0) scale(1)';
-                      e.currentTarget.style.backgroundColor = 'rgba(255, 255, 255, 0.08)';
-                      e.currentTarget.style.borderColor = 'rgba(255, 255, 255, 0.15)';
-                      e.currentTarget.style.boxShadow = 'none';
-                    }}
-                  >
-                    {renderSocialIcon(link)}
-                  </a>
-                ))}
+              <div className="contact-social-grid" role="list" aria-label="Social links">
+                {socialLinks
+                  .filter((link) => link.isActive !== false && isSafeHttpOrLocalUrl(link.url))
+                  .map((link) => (
+                    <a
+                      key={link.id}
+                      role="listitem"
+                      href={link.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="contact-social-tile"
+                      title={link.title || link.platform}
+                      aria-label={link.title || link.platform}
+                      onClick={() => handleSocialClick(link.platform, link.url)}
+                    >
+                      {renderSocialIcon(link)}
+                    </a>
+                  ))}
+              </div>
             </div>
           </div>
         </div>
-      </div>
-    </article>
-  </section>
-);
+      </article>
+    </section>
+  );
 };

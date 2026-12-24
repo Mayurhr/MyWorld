@@ -5,13 +5,17 @@ import {
   deleteCertificate,
   CertificateItem,
 } from '../../services/portfolioService';
-import { GoogleDrivePickerModal } from '../../components/admin/GoogleDrivePickerModal';
-import { DeviceMediaUploader } from '../../components/admin/DeviceMediaUploader';
 import { DriveImage } from '../../components/DriveImage';
 import { FullscreenImageModal } from '../../components/FullscreenImageModal';
 import { PdfModal } from '../../components/PdfModal';
-import { isPdfCertificate } from '../../utils/drive';
-import { publishMediaAssetByPublicId } from '../../services/mediaStorageService';
+import {
+  isPdfCertificate,
+  getGoogleDriveFileId,
+  getGoogleDriveUrlValidation,
+} from '../../utils/drive';
+import { isPublicationCertificate } from '../../services/certificateService';
+import { DynamicLinksEditor } from '../../components/admin/DynamicLinksEditor';
+import { getEditableCertificateLinks, sanitizeLinkUrl } from '../../utils/links';
 
 export const AdminCertificates: React.FC = () => {
   const [certificates, setCertificates] = useState<CertificateItem[]>([]);
@@ -23,19 +27,13 @@ export const AdminCertificates: React.FC = () => {
   // Modal form states
   const [isFormOpen, setIsFormOpen] = useState<boolean>(false);
   const [editingCert, setEditingCert] = useState<Partial<CertificateItem> | null>(null);
+  const [originalDriveLink, setOriginalDriveLink] = useState<string>('');
   const [eventPhotoInput, setEventPhotoInput] = useState<string>('');
-  const [uploadedEventPhotoPaths, setUploadedEventPhotoPaths] = useState<Record<string, string>>({});
+  const [showAdvanced, setShowAdvanced] = useState<boolean>(false);
+  const [thumbStatus, setThumbStatus] = useState<'idle' | 'loading' | 'loaded' | 'error'>('idle');
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [actionError, setActionError] = useState<string | null>(null);
-
-  // Drive Picker modal state
-  const [drivePickerState, setDrivePickerState] = useState<{
-    isOpen: boolean;
-    target: 'certificate' | 'eventPhoto';
-  }>({
-    isOpen: false,
-    target: 'certificate',
-  });
+  const [actionSuccess, setActionSuccess] = useState<string | null>(null);
 
   // Delete confirmation modal
   const [deleteTarget, setDeleteTarget] = useState<CertificateItem | null>(null);
@@ -46,7 +44,7 @@ export const AdminCertificates: React.FC = () => {
   const loadAllCertificates = async () => {
     try {
       setLoading(true);
-      const list = await getCertificates(true); // include drafts
+      const list = await getCertificates(true);
       setCertificates(list);
     } catch (err) {
       console.error('Error loading certificates:', err);
@@ -67,15 +65,29 @@ export const AdminCertificates: React.FC = () => {
     return Array.from(set).sort();
   }, [certificates]);
 
+  const urlValidation = useMemo(
+    () => getGoogleDriveUrlValidation(editingCert?.driveLink || ''),
+    [editingCert?.driveLink]
+  );
+
+  useEffect(() => {
+    if (!editingCert?.driveLink?.trim()) {
+      setThumbStatus('idle');
+    } else if (!urlValidation.valid) {
+      setThumbStatus('error');
+    }
+  }, [editingCert?.driveLink, urlValidation.valid]);
+
   const handleOpenAdd = () => {
     setEditingCert({
       title: '',
       issuer: '',
       year: new Date().getFullYear().toString(),
-      category: 'Activity',
+      category: 'Certificate',
       featured: false,
       viewAchievement: false,
       driveLink: '',
+      links: [],
       status: 'published',
       order: certificates.length + 1,
       achievement: {
@@ -85,14 +97,22 @@ export const AdminCertificates: React.FC = () => {
         presentation: '',
         demoVideo: '',
       },
+      publication: {
+        doi: '',
+      },
     });
+    setOriginalDriveLink('');
     setEventPhotoInput('');
+    setShowAdvanced(false);
+    setThumbStatus('idle');
+    setActionError(null);
     setIsFormOpen(true);
   };
 
   const handleOpenEdit = (cert: CertificateItem) => {
     setEditingCert({
       ...cert,
+      links: getEditableCertificateLinks(cert, isPublicationCertificate(cert)),
       achievement: cert.achievement
         ? {
             ...cert.achievement,
@@ -105,38 +125,143 @@ export const AdminCertificates: React.FC = () => {
             presentation: '',
             demoVideo: '',
           },
+      publication: cert.publication ? { ...cert.publication } : { doi: '' },
     });
+    setOriginalDriveLink(cert.driveLink || '');
     setEventPhotoInput('');
+    setShowAdvanced(isPublicationCertificate(cert));
+    setThumbStatus('idle');
+    setActionError(null);
     setIsFormOpen(true);
+  };
+
+  const showSuccessNotice = (message: string) => {
+    setActionSuccess(message);
+    window.setTimeout(() => {
+      setActionSuccess((curr) => (curr === message ? null : curr));
+    }, 5000);
+  };
+
+  const handleDriveLinkChange = (value: string) => {
+    if (!editingCert) return;
+    const isChanged = value.trim() !== originalDriveLink.trim();
+    const nextFileId = getGoogleDriveFileId(value);
+    setEditingCert({
+      ...editingCert,
+      driveLink: value,
+      // Clear stale local thumbnail whenever user switches to a different Drive link
+      thumbnailUrl: isChanged && nextFileId ? '' : isChanged ? '' : editingCert.thumbnailUrl,
+    });
   };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingCert || !editingCert.title?.trim()) {
-      setActionError('Please provide a certificate title.');
+      setActionError('Please enter a Certificate Title.');
+      return;
+    }
+
+    const rawLinks = editingCert.links || [];
+    const cleanedLinks = [];
+    for (const item of rawLinks) {
+      const headline = (item.headline || '').trim();
+      const rawUrl = (item.url || '').trim();
+      if (!headline && !rawUrl) continue;
+      if (!headline || !rawUrl) {
+        setActionError('Each link row needs both a Link Headline and a URL.');
+        return;
+      }
+      const safeUrl = sanitizeLinkUrl(rawUrl);
+      if (!safeUrl) {
+        setActionError(`Invalid URL for "${headline}". Use https://, http://, or a relative / path.`);
+        return;
+      }
+      cleanedLinks.push({
+        id: item.id || `link_${Date.now().toString(36)}_${cleanedLinks.length}`,
+        headline,
+        url: safeUrl,
+      });
+    }
+
+    const driveRaw = (editingCert.driveLink || '').trim();
+    if (driveRaw) {
+      const validation = getGoogleDriveUrlValidation(driveRaw);
+      if (!validation.valid) {
+        setActionError(validation.reason || 'Please enter a valid Google Drive certificate URL.');
+        return;
+      }
+    }
+
+    const doiValue = editingCert.publication?.doi?.trim() || '';
+    if (doiValue && !/^https?:\/\//i.test(doiValue)) {
+      setActionError('Publication DOI / Verification URL must start with https:// or http://');
       return;
     }
 
     try {
       setActionError(null);
+      setActionSuccess(null);
       setIsSaving(true);
-      await saveCertificate(editingCert);
-      if (editingCert.status === 'published') {
-        const activePubId = editingCert.publicId || editingCert.storagePath;
-        if (activePubId) {
-          await publishMediaAssetByPublicId(activePubId);
-        }
-        const photos = editingCert.achievement?.eventPhotos || [];
-        for (const pUrl of photos) {
-          const path = uploadedEventPhotoPaths[pUrl];
-          if (path) {
-            await publishMediaAssetByPublicId(path);
+
+      const hasPubData = Boolean(
+        doiValue ||
+          editingCert.publication?.journal?.trim() ||
+          editingCert.publication?.manuscriptTitle?.trim() ||
+          editingCert.publication?.publisher?.trim() ||
+          editingCert.publication?.volume?.trim() ||
+          editingCert.publication?.issue?.trim() ||
+          editingCert.publication?.eIssn?.trim()
+      );
+
+      const cleanedPublication = hasPubData
+        ? {
+            ...editingCert.publication,
+            doi: doiValue || undefined,
           }
-        }
-      }
+        : undefined;
+
+      const shortDescription = editingCert.achievement?.experience?.trim() || '';
+      const hasEventPhotos = (editingCert.achievement?.eventPhotos || []).length > 0;
+      const shouldShowAchievement =
+        Boolean(editingCert.viewAchievement) ||
+        Boolean(shortDescription) ||
+        hasEventPhotos ||
+        hasPubData ||
+        cleanedLinks.length > 0;
+
+      const driveFileId = getGoogleDriveFileId(driveRaw);
+      const payload: Partial<CertificateItem> = {
+        ...editingCert,
+        title: editingCert.title.trim(),
+        issuer: editingCert.issuer?.trim() || '',
+        year: editingCert.year?.trim() || '',
+        category: editingCert.category?.trim() || 'Certificate',
+        driveLink: driveRaw,
+        thumbnailUrl: driveFileId ? '' : editingCert.thumbnailUrl || '',
+        links: cleanedLinks,
+        // Clear legacy fixed external link fields so removals inside Links & Documents stick
+        github: '',
+        presentation: '',
+        offerLetter: '',
+        demoVideo: '',
+        viewAchievement: shouldShowAchievement,
+        achievement: {
+          ...editingCert.achievement,
+          experience: shortDescription,
+          eventPhotos: editingCert.achievement?.eventPhotos || [],
+          github: '',
+          presentation: '',
+          offerLetter: '',
+          demoVideo: '',
+        },
+        ...(cleanedPublication ? { publication: cleanedPublication } : { publication: undefined }),
+      };
+
+      await saveCertificate(payload);
       setIsFormOpen(false);
       setEditingCert(null);
       await loadAllCertificates();
+      showSuccessNotice(editingCert.id ? 'Certificate updated and saved.' : 'Certificate added and saved.');
     } catch (err: any) {
       setActionError(`Failed to save certificate: ${err.message}`);
     } finally {
@@ -148,9 +273,12 @@ export const AdminCertificates: React.FC = () => {
     if (!deleteTarget) return;
     try {
       setActionError(null);
+      setActionSuccess(null);
       await deleteCertificate(deleteTarget.id);
+      const deletedTitle = deleteTarget.title;
       setDeleteTarget(null);
       await loadAllCertificates();
+      showSuccessNotice(`Deleted "${deletedTitle}".`);
     } catch (err: any) {
       setActionError(`Failed to delete certificate: ${err.message}`);
     }
@@ -160,8 +288,10 @@ export const AdminCertificates: React.FC = () => {
     const nextStatus = cert.status === 'published' ? 'draft' : 'published';
     try {
       setActionError(null);
+      setActionSuccess(null);
       await saveCertificate({ ...cert, status: nextStatus });
       await loadAllCertificates();
+      showSuccessNotice(`Marked as ${nextStatus}.`);
     } catch (err: any) {
       setActionError(`Failed to update status: ${err.message}`);
     }
@@ -198,11 +328,23 @@ export const AdminCertificates: React.FC = () => {
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
       const matchTitle = c.title.toLowerCase().includes(q);
-      const matchIssuer = c.issuer.toLowerCase().includes(q);
+      const matchIssuer = (c.issuer || '').toLowerCase().includes(q);
       if (!matchTitle && !matchIssuer) return false;
     }
     return true;
   });
+
+  const inputStyle: React.CSSProperties = {
+    width: '100%',
+    padding: '10px 14px',
+    backgroundColor: '#121214',
+    border: '1px solid #3f3f46',
+    borderRadius: '8px',
+    color: '#fff',
+    fontSize: '0.88rem',
+    outline: 'none',
+    boxSizing: 'border-box',
+  };
 
   return (
     <div style={{ maxWidth: '1200px', margin: '0 auto' }}>
@@ -214,15 +356,15 @@ export const AdminCertificates: React.FC = () => {
           alignItems: 'center',
           flexWrap: 'wrap',
           gap: '16px',
-          marginBottom: '24px',
+          marginBottom: '20px',
         }}
       >
         <div>
           <h1 style={{ fontSize: '1.75rem', fontWeight: 700, margin: '0 0 6px 0', color: '#fff' }}>
-            Certificate &amp; Achievement Management
+            Certificates &amp; Achievements
           </h1>
           <p style={{ margin: 0, color: '#a1a1aa', fontSize: '0.9rem' }}>
-            Manage all credentials, achievements, event photos, and Drive document links.
+            Paste a public Google Drive link (Anyone with the link – Viewer) to automatically generate the thumbnail and preview.
           </p>
         </div>
 
@@ -245,11 +387,39 @@ export const AdminCertificates: React.FC = () => {
           }}
         >
           <i className="fas fa-plus"></i>
-          <span>Add New Certificate</span>
+          <span>Add Certificate</span>
         </button>
       </div>
 
-      {actionError && (
+      {actionSuccess && (
+        <div
+          role="status"
+          style={{
+            padding: '12px 16px',
+            marginBottom: '18px',
+            borderRadius: '10px',
+            backgroundColor: 'rgba(16, 185, 129, 0.14)',
+            border: '1px solid rgba(16, 185, 129, 0.35)',
+            color: '#6ee7b7',
+            fontSize: '0.86rem',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '10px',
+          }}
+        >
+          <span>{actionSuccess}</span>
+          <button
+            type="button"
+            onClick={() => setActionSuccess(null)}
+            style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer' }}
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
+      {actionError && !isFormOpen && (
         <div
           role="alert"
           style={{
@@ -284,7 +454,7 @@ export const AdminCertificates: React.FC = () => {
           border: '1px solid #27272a',
           borderRadius: '14px',
           padding: '16px',
-          marginBottom: '24px',
+          marginBottom: '22px',
           display: 'flex',
           flexWrap: 'wrap',
           gap: '12px',
@@ -292,14 +462,14 @@ export const AdminCertificates: React.FC = () => {
           justifyContent: 'space-between',
         }}
       >
-        <div style={{ display: 'flex', gap: '10px', flex: 1, minWidth: '260px' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', flex: 1, minWidth: '220px' }}>
           <input
             type="text"
             placeholder="Search by title or issuer..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             style={{
-              flex: 1,
+              flex: '1 1 200px',
               padding: '8px 14px',
               backgroundColor: '#18181b',
               border: '1px solid #3f3f46',
@@ -392,11 +562,11 @@ export const AdminCertificates: React.FC = () => {
                 gap: '16px',
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flex: 1, minWidth: '300px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flex: '1 1 260px', minWidth: 0 }}>
                 <div
                   style={{
-                    width: '60px',
-                    height: '60px',
+                    width: '72px',
+                    height: '54px',
                     borderRadius: '8px',
                     overflow: 'hidden',
                     backgroundColor: '#18181b',
@@ -405,37 +575,22 @@ export const AdminCertificates: React.FC = () => {
                 >
                   <DriveImage
                     driveUrl={c.driveLink}
+                    thumbnailUrl={c.thumbnailUrl}
                     alt={c.title}
                     className="certificate-thumb"
-                    size={200}
+                    size={260}
+                    isPublication={isPublicationCertificate(c)}
                   />
                 </div>
 
-                <div>
+                <div style={{ minWidth: 0 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px', flexWrap: 'wrap' }}>
-                    <h3 style={{ margin: 0, fontSize: '0.96rem', fontWeight: 600, color: '#fff' }}>
+                    <h3 style={{ margin: 0, fontSize: '0.95rem', fontWeight: 600, color: '#fff' }}>
                       {c.title}
                     </h3>
-                    <span
-                      style={{
-                        fontSize: '0.68rem',
-                        padding: '2px 6px',
-                        borderRadius: '4px',
-                        backgroundColor: '#1f1f23',
-                        color: '#60a5fa',
-                        border: '1px solid #2e2e34',
-                      }}
-                    >
-                      {c.category}
-                    </span>
-                    {c.featured && (
-                      <span style={{ fontSize: '0.68rem', color: '#fbbf24', background: 'rgba(251, 191, 36, 0.15)', padding: '2px 6px', borderRadius: '4px' }}>
-                        ★ Featured
-                      </span>
-                    )}
-                    {c.viewAchievement && (
-                      <span style={{ fontSize: '0.68rem', color: '#c084fc', background: 'rgba(192, 132, 252, 0.15)', padding: '2px 6px', borderRadius: '4px' }}>
-                        🏆 Achievement ({c.achievement?.eventPhotos?.length || 0} photos)
+                    {isPublicationCertificate(c) && (
+                      <span style={{ fontSize: '0.68rem', color: '#ffdb70', background: 'rgba(255, 219, 112, 0.14)', padding: '2px 6px', borderRadius: '4px' }}>
+                        Publication
                       </span>
                     )}
                     <span
@@ -453,13 +608,13 @@ export const AdminCertificates: React.FC = () => {
                   </div>
 
                   <div style={{ color: '#a1a1aa', fontSize: '0.8rem' }}>
-                    {c.issuer} • {c.year}
+                    {c.issuer} • {c.year} • {c.category}
                   </div>
                 </div>
               </div>
 
               {/* Action Buttons */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                 <button
                   type="button"
                   onClick={() => setPreviewCert(c)}
@@ -483,7 +638,6 @@ export const AdminCertificates: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => handleTogglePublish(c)}
-                  title={c.status === 'published' ? 'Move to Draft' : 'Publish Certificate'}
                   style={{
                     padding: '6px 12px',
                     backgroundColor: '#18181b',
@@ -532,6 +686,7 @@ export const AdminCertificates: React.FC = () => {
                     cursor: 'pointer',
                   }}
                   title="Delete certificate"
+                  aria-label={`Delete ${c.title}`}
                 >
                   <i className="fas fa-trash-alt"></i>
                 </button>
@@ -541,19 +696,18 @@ export const AdminCertificates: React.FC = () => {
         </div>
       )}
 
-      {/* Add / Edit Certificate Modal */}
+      {/* Simplified Add / Edit Certificate Modal */}
       {isFormOpen && editingCert && (
         <div
           style={{
             position: 'fixed',
             inset: 0,
             backgroundColor: 'rgba(0, 0, 0, 0.85)',
-            backdropFilter: 'blur(8px)',
             zIndex: 9999,
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            padding: '20px',
+            padding: '16px',
           }}
           onClick={(e) => {
             if (e.target === e.currentTarget) setIsFormOpen(false);
@@ -565,467 +719,446 @@ export const AdminCertificates: React.FC = () => {
               border: '1px solid #27272a',
               borderRadius: '16px',
               width: '100%',
-              maxWidth: '720px',
-              maxHeight: '90vh',
+              maxWidth: '640px',
+              maxHeight: '92vh',
               overflowY: 'auto',
-              padding: '24px 28px',
+              padding: '24px',
               color: '#f4f4f5',
               boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.8)',
             }}
           >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
-              <h2 style={{ margin: 0, fontSize: '1.25rem', fontWeight: 600 }}>
-                {editingCert.id ? 'Edit Certificate' : 'Create New Certificate'}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px' }}>
+              <h2 style={{ margin: 0, fontSize: '1.2rem', fontWeight: 600 }}>
+                {editingCert.id ? 'Edit Certificate' : 'Add Certificate'}
               </h2>
               <button
                 type="button"
                 onClick={() => setIsFormOpen(false)}
+                aria-label="Close modal"
                 style={{ background: 'none', border: 'none', color: '#a1a1aa', fontSize: '1.2rem', cursor: 'pointer' }}
               >
                 ✕
               </button>
             </div>
 
-            <form onSubmit={handleSave} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+            {actionError && (
+              <div
+                role="alert"
+                style={{
+                  padding: '10px 14px',
+                  marginBottom: '14px',
+                  borderRadius: '8px',
+                  backgroundColor: 'rgba(239, 68, 68, 0.14)',
+                  border: '1px solid rgba(239, 68, 68, 0.35)',
+                  color: '#fca5a5',
+                  fontSize: '0.84rem',
+                }}
+              >
+                {actionError}
+              </div>
+            )}
+
+            <form onSubmit={handleSave} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+              {/* 1. Certificate Title */}
               <div>
-                <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 500, color: '#d4d4d8', marginBottom: '6px' }}>
+                <label htmlFor="cert-title-input" style={{ display: 'block', fontSize: '0.82rem', fontWeight: 500, color: '#d4d4d8', marginBottom: '5px' }}>
                   Certificate Title *
                 </label>
                 <input
+                  id="cert-title-input"
                   type="text"
                   required
                   value={editingCert.title || ''}
                   onChange={(e) => setEditingCert({ ...editingCert, title: e.target.value })}
-                  placeholder="e.g., PYTHON PROGRAMMING BY VEDA TECHNOLOGY"
-                  style={{
-                    width: '100%',
-                    padding: '10px 14px',
-                    backgroundColor: '#121214',
-                    border: '1px solid #3f3f46',
-                    borderRadius: '8px',
-                    color: '#fff',
-                    outline: 'none',
-                  }}
+                  placeholder="e.g., Research Paper Publication – Digital Vision Companion"
+                  style={inputStyle}
                 />
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '12px' }}>
+              {/* 2. Issuing Organization, 3. Issue Date / Year & Category */}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '12px' }}>
                 <div>
-                  <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 500, color: '#d4d4d8', marginBottom: '6px' }}>
-                    Issuer
+                  <label htmlFor="cert-issuer-input" style={{ display: 'block', fontSize: '0.82rem', fontWeight: 500, color: '#d4d4d8', marginBottom: '5px' }}>
+                    Issuing Organization
                   </label>
                   <input
+                    id="cert-issuer-input"
                     type="text"
                     value={editingCert.issuer || ''}
                     onChange={(e) => setEditingCert({ ...editingCert, issuer: e.target.value })}
-                    placeholder="e.g., Veda Technology"
-                    style={{
-                      width: '100%',
-                      padding: '10px 14px',
-                      backgroundColor: '#121214',
-                      border: '1px solid #3f3f46',
-                      borderRadius: '8px',
-                      color: '#fff',
-                      outline: 'none',
-                    }}
+                    placeholder="e.g., HBRP Publication Pvt. Ltd."
+                    style={inputStyle}
                   />
                 </div>
 
                 <div>
-                  <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 500, color: '#d4d4d8', marginBottom: '6px' }}>
-                    Year
+                  <label htmlFor="cert-year-input" style={{ display: 'block', fontSize: '0.82rem', fontWeight: 500, color: '#d4d4d8', marginBottom: '5px' }}>
+                    Year / Date
                   </label>
                   <input
+                    id="cert-year-input"
                     type="text"
                     value={editingCert.year || ''}
                     onChange={(e) => setEditingCert({ ...editingCert, year: e.target.value })}
-                    placeholder="e.g., 2026"
-                    style={{
-                      width: '100%',
-                      padding: '10px 14px',
-                      backgroundColor: '#121214',
-                      border: '1px solid #3f3f46',
-                      borderRadius: '8px',
-                      color: '#fff',
-                      outline: 'none',
-                    }}
+                    placeholder="e.g., 2027 or 09/12/2026"
+                    style={inputStyle}
                   />
                 </div>
 
                 <div>
-                  <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 500, color: '#d4d4d8', marginBottom: '6px' }}>
+                  <label htmlFor="cert-category-input" style={{ display: 'block', fontSize: '0.82rem', fontWeight: 500, color: '#d4d4d8', marginBottom: '5px' }}>
                     Category
                   </label>
                   <input
+                    id="cert-category-input"
                     type="text"
-                    value={editingCert.category || 'Activity'}
+                    value={editingCert.category || ''}
                     onChange={(e) => setEditingCert({ ...editingCert, category: e.target.value })}
-                    placeholder="e.g., Hackathon, Activity, AI/ML"
-                    style={{
-                      width: '100%',
-                      padding: '10px 14px',
-                      backgroundColor: '#121214',
-                      border: '1px solid #3f3f46',
-                      borderRadius: '8px',
-                      color: '#fff',
-                      outline: 'none',
-                    }}
+                    placeholder="Certificate, Hackathon, Research Publication"
+                    style={inputStyle}
                   />
                 </div>
               </div>
 
-              {/* Direct Device Upload for Certificate Document (Image or PDF) */}
-              <DeviceMediaUploader
-                category="Certificates"
-                acceptKind="both"
-                currentUrl={editingCert.driveLink}
-                currentPublicId={editingCert.publicId || editingCert.storagePath}
-                currentResourceType={editingCert.cloudinaryResourceType}
-                defaultPublishImmediately={true}
-                label="Upload Certificate Image or PDF from Laptop / Phone"
-                helperText="Supports images (JPG, JPEG, PNG, WEBP) or PDF documents via Cloudinary. Existing Google Drive links stay intact."
-                onUploaded={(asset) => {
-                  setEditingCert({
-                    ...editingCert,
-                    driveLink: asset.publicViewUrl || asset.downloadUrl,
-                    cloudinaryUrl: asset.cloudinaryUrl || asset.downloadUrl,
-                    ...(typeof asset.directPdfDelivery === 'boolean'
-                      ? { directPdfDelivery: asset.directPdfDelivery }
-                      : {}),
-                    publicId: asset.publicId,
-                    cloudinaryResourceType: asset.cloudinaryResourceType,
-                    storagePath: asset.publicId,
-                  });
-                }}
-                onDeleted={() => {
-                  setEditingCert({
-                    ...editingCert,
-                    driveLink: '',
-                    cloudinaryUrl: undefined,
-                    directPdfDelivery: undefined,
-                    publicId: undefined,
-                    cloudinaryResourceType: undefined,
-                    storagePath: undefined,
-                  });
-                }}
-              />
-
-              {/* Document URL Input + Preview */}
+              {/* 4. Short Description */}
               <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-                  <label style={{ fontSize: '0.82rem', fontWeight: 500, color: '#d4d4d8' }}>
-                    Certificate Document URL (Cloudinary / Google Drive) *
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => setDrivePickerState({ isOpen: true, target: 'certificate' })}
+                <label htmlFor="cert-desc-input" style={{ display: 'block', fontSize: '0.82rem', fontWeight: 500, color: '#d4d4d8', marginBottom: '5px' }}>
+                  Short Description
+                </label>
+                <textarea
+                  id="cert-desc-input"
+                  rows={3}
+                  value={editingCert.achievement?.experience || ''}
+                  onChange={(e) =>
+                    setEditingCert({
+                      ...editingCert,
+                      achievement: {
+                        ...editingCert.achievement,
+                        experience: e.target.value,
+                      },
+                    })
+                  }
+                  placeholder="Brief summary of this certificate or achievement..."
+                  style={{ ...inputStyle, resize: 'vertical', fontFamily: 'inherit' }}
+                />
+              </div>
+
+              {/* 5. Certificate Preview / Google Drive URL + Live Thumbnail Preview */}
+              <div>
+                <label htmlFor="cert-drive-input" style={{ display: 'block', fontSize: '0.82rem', fontWeight: 500, color: '#d4d4d8', marginBottom: '5px' }}>
+                  Certificate / Preview Source URL (Google Drive link or local path)
+                </label>
+                <input
+                  id="cert-drive-input"
+                  type="text"
+                  value={editingCert.driveLink || ''}
+                  onChange={(e) => handleDriveLinkChange(e.target.value)}
+                  placeholder="https://drive.google.com/file/d/FILE_ID/view?usp=sharing"
+                  style={{
+                    ...inputStyle,
+                    borderColor:
+                      editingCert.driveLink?.trim() && !urlValidation.valid
+                        ? '#ef4444'
+                        : '#3f3f46',
+                  }}
+                />
+                <div style={{ marginTop: '6px', fontSize: '0.74rem', color: '#a1a1aa' }}>
+                  Set sharing in Google Drive to <strong style={{ color: '#e4e4e7' }}>Anyone with the link – Viewer</strong>.
+                </div>
+
+                {/* Live Thumbnail Validation & Preview Box */}
+                {editingCert.driveLink?.trim() && (
+                  <div
                     style={{
-                      padding: '4px 10px',
+                      marginTop: '10px',
+                      padding: '12px',
+                      borderRadius: '10px',
                       backgroundColor: '#121214',
-                      border: '1px solid #3f3f46',
-                      color: '#a1a1aa',
-                      borderRadius: '6px',
-                      fontSize: '0.75rem',
-                      fontWeight: 500,
-                      cursor: 'pointer',
-                      display: 'inline-flex',
+                      border: !urlValidation.valid || thumbStatus === 'error'
+                        ? '1px solid rgba(239, 68, 68, 0.45)'
+                        : thumbStatus === 'loaded'
+                        ? '1px solid rgba(16, 185, 129, 0.4)'
+                        : '1px solid #27272a',
+                      display: 'flex',
+                      gap: '14px',
                       alignItems: 'center',
-                      gap: '4px',
+                      flexWrap: 'wrap',
                     }}
                   >
-                    <i className="fab fa-google-drive"></i>
-                    <span>Legacy Drive Picker</span>
-                  </button>
-                </div>
-                <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
-                  {editingCert.driveLink && (
-                    <div
-                      style={{
-                        width: '56px',
-                        height: '44px',
-                        borderRadius: '6px',
-                        overflow: 'hidden',
-                        backgroundColor: '#121214',
-                        border: '1px solid #3f3f46',
-                        flexShrink: 0,
-                      }}
-                    >
-                      <DriveImage
-                        driveUrl={editingCert.driveLink}
-                        alt={editingCert.title || 'Certificate Preview'}
-                        className="certificate-thumb"
-                        size={200}
-                      />
-                    </div>
-                  )}
-                  <input
-                    type="text"
-                    required
-                    value={editingCert.driveLink || ''}
-                    onChange={(e) => setEditingCert({ ...editingCert, driveLink: e.target.value })}
-                    placeholder="https://res.cloudinary.com/... or https://drive.google.com/file/d/..."
-                    style={{
-                      flex: 1,
-                      padding: '10px 14px',
-                      backgroundColor: '#121214',
-                      border: '1px solid #3f3f46',
-                      borderRadius: '8px',
-                      color: '#fff',
-                      outline: 'none',
-                    }}
-                  />
-                </div>
-              </div>
-
-              {/* Toggles */}
-              <div style={{ display: 'flex', gap: '24px', padding: '8px 0', borderTop: '1px solid #27272a', borderBottom: '1px solid #27272a' }}>
-                <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '0.85rem' }}>
-                  <input
-                    type="checkbox"
-                    checked={Boolean(editingCert.featured)}
-                    onChange={(e) => setEditingCert({ ...editingCert, featured: e.target.checked })}
-                    style={{ width: '16px', height: '16px' }}
-                  />
-                  <span>Featured (Starred badge)</span>
-                </label>
-
-                <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '0.85rem' }}>
-                  <input
-                    type="checkbox"
-                    checked={Boolean(editingCert.viewAchievement)}
-                    onChange={(e) => setEditingCert({ ...editingCert, viewAchievement: e.target.checked })}
-                    style={{ width: '16px', height: '16px' }}
-                  />
-                  <span>View Achievement (Detail Modal &amp; Event Photos)</span>
-                </label>
-
-                <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '0.85rem', marginLeft: 'auto' }}>
-                  <span>Status:</span>
-                  <select
-                    value={editingCert.status || 'published'}
-                    onChange={(e) => setEditingCert({ ...editingCert, status: e.target.value as any })}
-                    style={{
-                      padding: '4px 8px',
-                      backgroundColor: '#121214',
-                      border: '1px solid #3f3f46',
-                      borderRadius: '6px',
-                      color: '#fff',
-                      fontSize: '0.8rem',
-                    }}
-                  >
-                    <option value="published">Published</option>
-                    <option value="draft">Draft</option>
-                  </select>
-                </label>
-              </div>
-
-              {/* Achievement Section (if enabled) */}
-              {editingCert.viewAchievement && (
-                <div style={{ padding: '16px', backgroundColor: '#121214', borderRadius: '12px', border: '1px solid #27272a', display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                  <h4 style={{ margin: 0, fontSize: '0.95rem', color: '#c084fc', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <i className="fas fa-trophy"></i> Achievement Details &amp; Event Gallery
-                  </h4>
-
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.8rem', color: '#d4d4d8', marginBottom: '4px' }}>
-                      Experience / Achievement Story
-                    </label>
-                    <textarea
-                      rows={3}
-                      value={editingCert.achievement?.experience || ''}
-                      onChange={(e) =>
-                        setEditingCert({
-                          ...editingCert,
-                          achievement: {
-                            ...editingCert.achievement,
-                            experience: e.target.value,
-                          },
-                        })
-                      }
-                      placeholder="Share your experience, problem solved, role in team..."
-                      style={{
-                        width: '100%',
-                        padding: '8px 12px',
-                        backgroundColor: '#18181b',
-                        border: '1px solid #3f3f46',
-                        borderRadius: '6px',
-                        color: '#fff',
-                        fontSize: '0.85rem',
-                      }}
-                    />
-                  </div>
-
-                  {/* Event Photos */}
-                  <div>
-                    <div style={{ marginBottom: '10px' }}>
-                      <DeviceMediaUploader
-                        category="Events"
-                        acceptKind="image"
-                        defaultPublishImmediately={true}
-                        label="Upload Hackathon / Event Photo from Laptop / Phone"
-                        helperText="Uploaded photos are appended to this achievement's event photo gallery below."
-                        onUploaded={(asset) => {
-                          setUploadedEventPhotoPaths((prev) => ({
-                            ...prev,
-                            [asset.downloadUrl]: asset.publicId,
-                          }));
-                          handleAddEventPhoto(asset.downloadUrl);
-                        }}
-                      />
-                    </div>
-
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-                      <label style={{ fontSize: '0.8rem', color: '#d4d4d8' }}>
-                        Event Photos Gallery ({editingCert.achievement?.eventPhotos?.length || 0})
-                      </label>
-                      <button
-                        type="button"
-                        onClick={() => setDrivePickerState({ isOpen: true, target: 'eventPhoto' })}
-                        style={{
-                          padding: '3px 8px',
-                          backgroundColor: '#18181b',
-                          border: '1px solid #3f3f46',
-                          color: '#a1a1aa',
-                          borderRadius: '4px',
-                          fontSize: '0.72rem',
-                          cursor: 'pointer',
-                        }}
-                      >
-                        + Legacy Drive Photo
-                      </button>
-                    </div>
-
-                    <div style={{ display: 'flex', gap: '8px', marginBottom: '8px' }}>
-                      <input
-                        type="url"
-                        value={eventPhotoInput}
-                        onChange={(e) => setEventPhotoInput(e.target.value)}
-                        placeholder="Paste Cloudinary or Google Drive Photo URL..."
-                        style={{
-                          flex: 1,
-                          padding: '6px 10px',
-                          backgroundColor: '#18181b',
-                          border: '1px solid #3f3f46',
-                          borderRadius: '6px',
-                          color: '#fff',
-                          fontSize: '0.82rem',
-                        }}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => handleAddEventPhoto(eventPhotoInput)}
-                        style={{
-                          padding: '6px 12px',
-                          backgroundColor: '#27272a',
-                          border: 'none',
-                          color: '#fff',
-                          borderRadius: '6px',
-                          fontSize: '0.8rem',
-                          cursor: 'pointer',
-                        }}
-                      >
-                        Add
-                      </button>
-                    </div>
-
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(90px, 1fr))', gap: '8px' }}>
-                      {(editingCert.achievement?.eventPhotos || []).map((photoUrl, pIdx) => (
+                    {urlValidation.valid ? (
+                      <>
                         <div
-                          key={pIdx}
                           style={{
-                            position: 'relative',
-                            height: '70px',
-                            borderRadius: '6px',
+                            width: '120px',
+                            height: '86px',
+                            borderRadius: '8px',
                             overflow: 'hidden',
                             backgroundColor: '#18181b',
                             border: '1px solid #3f3f46',
+                            flexShrink: 0,
                           }}
                         >
-                          <img
-                            src={photoUrl}
-                            alt={`Event ${pIdx + 1}`}
-                            referrerPolicy="no-referrer"
-                            style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                            onError={(e) => {
-                              (e.target as HTMLElement).style.display = 'none';
-                            }}
+                          <DriveImage
+                            driveUrl={editingCert.driveLink}
+                            thumbnailUrl={editingCert.thumbnailUrl}
+                            alt={editingCert.title || 'Certificate Preview'}
+                            className="certificate-thumb"
+                            size={400}
+                            isPublication={isPublicationCertificate(editingCert as CertificateItem)}
+                            onStatusChange={setThumbStatus}
                           />
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveEventPhoto(photoUrl)}
-                            style={{
-                              position: 'absolute',
-                              top: '2px',
-                              right: '2px',
-                              background: 'rgba(239, 68, 68, 0.85)',
-                              border: 'none',
-                              color: '#fff',
-                              borderRadius: '50%',
-                              width: '18px',
-                              height: '18px',
-                              fontSize: '10px',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              cursor: 'pointer',
-                            }}
-                          >
-                            ✕
-                          </button>
                         </div>
-                      ))}
-                    </div>
+                        <div style={{ flex: 1, minWidth: '180px', fontSize: '0.8rem' }}>
+                          {urlValidation.fileId && (
+                            <div style={{ color: '#93c5fd', marginBottom: '4px', fontFamily: 'monospace', fontSize: '0.74rem' }}>
+                              File ID: {urlValidation.fileId}
+                            </div>
+                          )}
+                          {thumbStatus === 'loaded' && (
+                            <div style={{ color: '#34d399', fontWeight: 600 }}>
+                              <i className="fas fa-check-circle" style={{ marginRight: '6px' }}></i>
+                              Thumbnail preview verified
+                            </div>
+                          )}
+                          {thumbStatus === 'loading' && (
+                            <div style={{ color: '#a1a1aa' }}>
+                              <i className="fas fa-spinner fa-spin" style={{ marginRight: '6px' }}></i>
+                              Loading thumbnail preview...
+                            </div>
+                          )}
+                          {thumbStatus === 'error' && (
+                            <div style={{ color: '#fca5a5', lineHeight: 1.4 }}>
+                              <i className="fas fa-exclamation-triangle" style={{ marginRight: '6px' }}></i>
+                              Could not load thumbnail. Confirm the Google Drive file is shared as &ldquo;Anyone with the link – Viewer&rdquo;.
+                            </div>
+                          )}
+                        </div>
+                      </>
+                    ) : (
+                      <div style={{ color: '#fca5a5', fontSize: '0.8rem' }}>
+                        <i className="fas fa-exclamation-circle" style={{ marginRight: '6px' }}></i>
+                        {urlValidation.reason}
+                      </div>
+                    )}
                   </div>
+                )}
+              </div>
 
-                  {/* GitHub, Presentation, Demo Video */}
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
-                    <div>
-                      <label style={{ display: 'block', fontSize: '0.78rem', color: '#d4d4d8', marginBottom: '4px' }}>
-                        GitHub Repository URL
+              {/* 6. Flexible Links & Documents */}
+              <DynamicLinksEditor
+                title="Links & Documents"
+                description="Add any links to show inside this achievement modal (DOI paper, certificate PDF, GitHub repo, presentation, demo video)."
+                links={editingCert.links || []}
+                onChange={(nextLinks) => setEditingCert({ ...editingCert, links: nextLinks })}
+                addButtonLabel="Add Another Link"
+                headlinePlaceholder="e.g. Published Paper (DOI), Publication Certificate, Source Code"
+                urlPlaceholder="https://... or /assets/..."
+              />
+
+              {/* Collapsible Advanced Options (preserves category, featured, publication metadata, event photos) */}
+              <div style={{ borderTop: '1px solid #27272a', paddingTop: '10px' }}>
+                <button
+                  type="button"
+                  onClick={() => setShowAdvanced((v) => !v)}
+                  style={{
+                    background: 'none',
+                    border: 'none',
+                    color: '#a1a1aa',
+                    fontSize: '0.82rem',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    padding: 0,
+                  }}
+                >
+                  <i className={`fas fa-chevron-${showAdvanced ? 'down' : 'right'}`} style={{ fontSize: '11px' }}></i>
+                  <span>More Options (Category, Publication Metadata, Photos &amp; Links)</span>
+                </button>
+
+                {showAdvanced && (
+                  <div style={{ marginTop: '12px', display: 'flex', flexDirection: 'column', gap: '12px', padding: '14px', backgroundColor: '#121214', borderRadius: '10px', border: '1px solid #27272a' }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '10px' }}>
+                      <div>
+                        <label style={{ display: 'block', fontSize: '0.76rem', color: '#d4d4d8', marginBottom: '4px' }}>
+                          Category
+                        </label>
+                        <input
+                          type="text"
+                          value={editingCert.category || ''}
+                          onChange={(e) => setEditingCert({ ...editingCert, category: e.target.value })}
+                          placeholder="Certificate, Hackathon, Research Publication"
+                          style={{ ...inputStyle, padding: '8px 10px', fontSize: '0.82rem' }}
+                        />
+                      </div>
+                      <div>
+                        <label style={{ display: 'block', fontSize: '0.76rem', color: '#d4d4d8', marginBottom: '4px' }}>
+                          Status
+                        </label>
+                        <select
+                          value={editingCert.status || 'published'}
+                          onChange={(e) => setEditingCert({ ...editingCert, status: e.target.value as any })}
+                          style={{ ...inputStyle, padding: '8px 10px', fontSize: '0.82rem' }}
+                        >
+                          <option value="published">Published</option>
+                          <option value="draft">Draft</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '16px', fontSize: '0.82rem' }}>
+                      <label style={{ display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer' }}>
+                        <input
+                          type="checkbox"
+                          checked={Boolean(editingCert.featured)}
+                          onChange={(e) => setEditingCert({ ...editingCert, featured: e.target.checked })}
+                        />
+                        <span>Featured badge</span>
                       </label>
+                      <label style={{ display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer' }}>
+                        <input
+                          type="checkbox"
+                          checked={Boolean(editingCert.viewAchievement)}
+                          onChange={(e) => setEditingCert({ ...editingCert, viewAchievement: e.target.checked })}
+                        />
+                        <span>Open detail view modal on click</span>
+                      </label>
+                    </div>
+
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '8px' }}>
+                      <div>
+                        <label style={{ display: 'block', fontSize: '0.74rem', color: '#a1a1aa', marginBottom: '3px' }}>Journal</label>
+                        <input
+                          type="text"
+                          value={editingCert.publication?.journal || ''}
+                          onChange={(e) =>
+                            setEditingCert({
+                              ...editingCert,
+                              publication: { ...editingCert.publication, journal: e.target.value },
+                            })
+                          }
+                          style={{ ...inputStyle, padding: '7px 10px', fontSize: '0.8rem' }}
+                        />
+                      </div>
+                      <div>
+                        <label style={{ display: 'block', fontSize: '0.74rem', color: '#a1a1aa', marginBottom: '3px' }}>Volume</label>
+                        <input
+                          type="text"
+                          value={editingCert.publication?.volume || ''}
+                          onChange={(e) =>
+                            setEditingCert({
+                              ...editingCert,
+                              publication: { ...editingCert.publication, volume: e.target.value },
+                            })
+                          }
+                          style={{ ...inputStyle, padding: '7px 10px', fontSize: '0.8rem' }}
+                        />
+                      </div>
+                      <div>
+                        <label style={{ display: 'block', fontSize: '0.74rem', color: '#a1a1aa', marginBottom: '3px' }}>Issue</label>
+                        <input
+                          type="text"
+                          value={editingCert.publication?.issue || ''}
+                          onChange={(e) =>
+                            setEditingCert({
+                              ...editingCert,
+                              publication: { ...editingCert.publication, issue: e.target.value },
+                            })
+                          }
+                          style={{ ...inputStyle, padding: '7px 10px', fontSize: '0.8rem' }}
+                        />
+                      </div>
+                      <div>
+                        <label style={{ display: 'block', fontSize: '0.74rem', color: '#a1a1aa', marginBottom: '3px' }}>e-ISSN</label>
+                        <input
+                          type="text"
+                          value={editingCert.publication?.eIssn || ''}
+                          onChange={(e) =>
+                            setEditingCert({
+                              ...editingCert,
+                              publication: { ...editingCert.publication, eIssn: e.target.value },
+                            })
+                          }
+                          style={{ ...inputStyle, padding: '7px 10px', fontSize: '0.8rem' }}
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.74rem', color: '#a1a1aa', marginBottom: '3px' }}>GitHub Repository URL</label>
                       <input
                         type="url"
                         value={editingCert.github || ''}
                         onChange={(e) => setEditingCert({ ...editingCert, github: e.target.value })}
                         placeholder="https://github.com/..."
-                        style={{
-                          width: '100%',
-                          padding: '6px 10px',
-                          backgroundColor: '#18181b',
-                          border: '1px solid #3f3f46',
-                          borderRadius: '6px',
-                          color: '#fff',
-                          fontSize: '0.82rem',
-                        }}
+                        style={{ ...inputStyle, padding: '7px 10px', fontSize: '0.8rem' }}
                       />
                     </div>
 
                     <div>
-                      <label style={{ display: 'block', fontSize: '0.78rem', color: '#d4d4d8', marginBottom: '4px' }}>
-                        Demo Video URL
+                      <label style={{ display: 'block', fontSize: '0.74rem', color: '#a1a1aa', marginBottom: '4px' }}>
+                        Event Photos ({editingCert.achievement?.eventPhotos?.length || 0})
                       </label>
-                      <input
-                        type="url"
-                        value={editingCert.demoVideo || ''}
-                        onChange={(e) => setEditingCert({ ...editingCert, demoVideo: e.target.value })}
-                        placeholder="https://..."
-                        style={{
-                          width: '100%',
-                          padding: '6px 10px',
-                          backgroundColor: '#18181b',
-                          border: '1px solid #3f3f46',
-                          borderRadius: '6px',
-                          color: '#fff',
-                          fontSize: '0.82rem',
-                        }}
-                      />
+                      <div style={{ display: 'flex', gap: '8px', marginBottom: '6px' }}>
+                        <input
+                          type="url"
+                          value={eventPhotoInput}
+                          onChange={(e) => setEventPhotoInput(e.target.value)}
+                          placeholder="Paste Google Drive photo URL..."
+                          style={{ ...inputStyle, padding: '6px 10px', fontSize: '0.8rem', flex: 1 }}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleAddEventPhoto(eventPhotoInput)}
+                          style={{
+                            padding: '6px 12px',
+                            backgroundColor: '#27272a',
+                            border: 'none',
+                            color: '#fff',
+                            borderRadius: '6px',
+                            fontSize: '0.8rem',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          Add
+                        </button>
+                      </div>
+                      {(editingCert.achievement?.eventPhotos || []).length > 0 && (
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                          {(editingCert.achievement?.eventPhotos || []).map((photoUrl, pIdx) => (
+                            <span
+                              key={pIdx}
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '6px',
+                                padding: '3px 8px',
+                                borderRadius: '6px',
+                                background: '#18181b',
+                                border: '1px solid #3f3f46',
+                                fontSize: '0.72rem',
+                              }}
+                            >
+                              Photo {pIdx + 1}
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveEventPhoto(photoUrl)}
+                                style={{ background: 'none', border: 'none', color: '#f87171', cursor: 'pointer', padding: 0 }}
+                              >
+                                ✕
+                              </button>
+                            </span>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   </div>
-                </div>
-              )}
+                )}
+              </div>
 
-              {/* Submit Buttons */}
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '16px', paddingTop: '16px', borderTop: '1px solid #27272a' }}>
+              {/* 7. Save Button */}
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', paddingTop: '14px', borderTop: '1px solid #27272a' }}>
                 <button
                   type="button"
                   onClick={() => setIsFormOpen(false)}
@@ -1068,7 +1201,6 @@ export const AdminCertificates: React.FC = () => {
             position: 'fixed',
             inset: 0,
             backgroundColor: 'rgba(0, 0, 0, 0.85)',
-            backdropFilter: 'blur(8px)',
             zIndex: 10000,
             display: 'flex',
             alignItems: 'center',
@@ -1082,16 +1214,16 @@ export const AdminCertificates: React.FC = () => {
               border: '1px solid #ef4444',
               borderRadius: '16px',
               padding: '28px',
-              maxWidth: '440px',
+              maxWidth: '420px',
               width: '100%',
               textAlign: 'center',
               color: '#fff',
             }}
           >
-            <i className="fas fa-exclamation-triangle" style={{ fontSize: '2.5rem', color: '#ef4444', marginBottom: '14px' }}></i>
-            <h3 style={{ margin: '0 0 8px 0', fontSize: '1.2rem' }}>Confirm Delete</h3>
-            <p style={{ color: '#a1a1aa', fontSize: '0.9rem', marginBottom: '24px' }}>
-              Are you sure you want to delete <strong style={{ color: '#fff' }}>{deleteTarget.title}</strong>? This action cannot be undone.
+            <i className="fas fa-exclamation-triangle" style={{ fontSize: '2.2rem', color: '#ef4444', marginBottom: '12px' }}></i>
+            <h3 style={{ margin: '0 0 8px 0', fontSize: '1.15rem' }}>Confirm Delete</h3>
+            <p style={{ color: '#a1a1aa', fontSize: '0.88rem', marginBottom: '22px' }}>
+              Are you sure you want to delete <strong style={{ color: '#fff' }}>{deleteTarget.title}</strong>?
             </p>
             <div style={{ display: 'flex', gap: '12px', justifyContent: 'center' }}>
               <button
@@ -1127,34 +1259,6 @@ export const AdminCertificates: React.FC = () => {
           </div>
         </div>
       )}
-
-      {/* Legacy Google Drive Picker */}
-      <GoogleDrivePickerModal
-        isOpen={drivePickerState.isOpen}
-        onClose={() => setDrivePickerState({ ...drivePickerState, isOpen: false })}
-        filterMime={drivePickerState.target === 'eventPhoto' ? 'image' : 'all'}
-        title={
-          drivePickerState.target === 'eventPhoto'
-            ? 'Select Event Photo from Google Drive'
-            : 'Select Certificate Document from Google Drive'
-        }
-        onSelectFile={(file) => {
-          if (!editingCert) return;
-          if (drivePickerState.target === 'certificate') {
-            setEditingCert({
-              ...editingCert,
-              driveLink: file.url,
-              cloudinaryUrl: undefined,
-              directPdfDelivery: undefined,
-              publicId: undefined,
-              cloudinaryResourceType: undefined,
-              storagePath: undefined,
-            });
-          } else {
-            handleAddEventPhoto(file.url);
-          }
-        }}
-      />
 
       {/* Preview Modal */}
       {previewCert && (

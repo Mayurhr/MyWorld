@@ -18,6 +18,8 @@ import { AdminConnect } from './pages/admin/AdminConnect';
 import { AdminAnalytics } from './pages/admin/AdminAnalytics';
 import { AdminMessages } from './pages/admin/AdminMessages';
 import { AdminAccountSettings } from './pages/admin/AdminAccountSettings';
+import { AdminExperience } from './pages/admin/AdminExperience';
+import { AdminSettings } from './pages/admin/AdminSettings';
 import { testFirestoreConnection } from './services/firebase';
 
 export const App: React.FC = () => {
@@ -57,6 +59,8 @@ export const App: React.FC = () => {
             <Route path="profile" element={<AdminProfile />} />
             <Route path="resume" element={<AdminResume />} />
             <Route path="media" element={<AdminMediaManager />} />
+            <Route path="experience" element={<AdminExperience />} />
+            <Route path="settings" element={<AdminSettings />} />
             <Route path="account" element={<AdminAccountSettings />} />
           </Route>
 

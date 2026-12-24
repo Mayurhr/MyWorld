@@ -187,6 +187,26 @@ service cloud.firestore {
       allow list: if isAdmin();
     }
 
+    // Experience: Public can read published entries; Admin can manage all
+    match /experiences/{experienceId} {
+      allow get: if isValidId(experienceId) && (existing().status == 'published' || isAdmin());
+      allow list: if existing().status == 'published' || isAdmin();
+      allow create, update: if isAdmin() && isValidId(experienceId)
+        && incoming().role is string && incoming().role.size() > 0 && incoming().role.size() <= 200
+        && incoming().organization is string && incoming().organization.size() > 0 && incoming().organization.size() <= 200
+        && incoming().status in ['draft', 'published'];
+      allow delete: if isAdmin() && isValidId(experienceId);
+    }
+
+    // Site settings: Public can read visibility configuration; Admin can update
+    match /site_settings/{settingsId} {
+      allow get: if isValidId(settingsId);
+      allow list: if true;
+      allow create, update: if isAdmin() && isValidId(settingsId)
+        && settingsId == 'main';
+      allow delete: if isAdmin() && isValidId(settingsId);
+    }
+
     // Server-only configuration (admin auth state, session secrets, metadata): never accessible from client SDK
     match /system_config/{configId} {
       allow read, write: if false;

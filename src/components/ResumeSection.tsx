@@ -4,14 +4,13 @@ import { useQualifications } from '../hooks/useQualifications';
 export const ResumeSection: React.FC = () => {
   const { qualifications } = useQualifications();
 
-  // Order qualifications consistently: B.E. first or chronological SSLC -> PUC -> B.E.
-  // Preserves the existing SSLC (1), PUC (2), B.E. (3) sequence unless custom order is given.
+  // Display qualifications strictly in chronological order: SSLC (1) -> PU / Pre-University (2) -> Engineering (3).
   const sortedQualifications = [...qualifications].sort((a, b) => {
     const getOrderPriority = (q: typeof a) => {
       const name = (q.degree + ' ' + q.institution).toLowerCase();
-      if (name.includes('bachelor') || name.includes('b.e') || name.includes('pes')) return 1;
-      if (name.includes('puc') || name.includes('pre-university') || name.includes('sri vijaya')) return 2;
-      if (name.includes('sslc') || name.includes('swamy') || name.includes('s.v.m.e')) return 3;
+      if (name.includes('sslc') || name.includes('swamy') || name.includes('s.v.m.e') || name.includes('secondary school')) return 1;
+      if (name.includes('puc') || name.includes('pre-university') || name.includes('sri vijaya') || name.includes('pcmb')) return 2;
+      if (name.includes('bachelor') || name.includes('b.e') || name.includes('engineering') || name.includes('pes')) return 3;
       return q.order || 99;
     };
     return getOrderPriority(a) - getOrderPriority(b);

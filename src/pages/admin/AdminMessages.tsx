@@ -12,6 +12,7 @@ export interface VisitorMessage {
   readAt?: string;
   notifiedAt?: string;
   emailDeliveryStatus?: 'sent' | 'not_configured' | 'failed';
+  emailProvider?: 'brevo' | 'resend';
   emailError?: string;
 }
 
@@ -42,6 +43,18 @@ export const AdminMessages: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
+  const [retryingEmailId, setRetryingEmailId] = useState<string | null>(null);
+  const [emailConfigStatus, setEmailConfigStatus] = useState<{
+    configured: boolean;
+    activeProvider: 'brevo' | 'resend' | null;
+    brevoConfigured: boolean;
+    resendConfigured: boolean;
+    resendUsesRestrictedOnboardingSender: boolean;
+    missing: string[];
+    fromConfigured: boolean;
+    toEmailMasked: string | null;
+    note: string | null;
+  } | null>(null);
 
   // Explicit Delete Confirmation Dialog
   const [deleteTarget, setDeleteTarget] = useState<VisitorMessage | null>(null);
@@ -103,8 +116,40 @@ export const AdminMessages: React.FC = () => {
     }
   }, []);
 
+  const loadEmailStatus = useCallback(async () => {
+    try {
+      const res = await fetch('/api/admin/messages/email-status', {
+        headers: getAuthHeaders(),
+        credentials: 'include',
+        cache: 'no-store',
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setEmailConfigStatus({
+          configured: Boolean(data.configured),
+          activeProvider:
+            data.activeProvider === 'brevo' || data.activeProvider === 'resend'
+              ? data.activeProvider
+              : null,
+          brevoConfigured: Boolean(data.brevoConfigured),
+          resendConfigured: Boolean(data.resendConfigured),
+          resendUsesRestrictedOnboardingSender: Boolean(
+            data.resendUsesRestrictedOnboardingSender
+          ),
+          missing: Array.isArray(data.missing) ? data.missing : [],
+          fromConfigured: Boolean(data.fromConfigured),
+          toEmailMasked: typeof data.toEmailMasked === 'string' ? data.toEmailMasked : null,
+          note: typeof data.note === 'string' ? data.note : null,
+        });
+      }
+    } catch {
+      // Non-fatal
+    }
+  }, []);
+
   useEffect(() => {
     loadMessages();
+    loadEmailStatus();
 
     const handleLiveRefresh = () => {
       loadMessages();
@@ -113,7 +158,52 @@ export const AdminMessages: React.FC = () => {
     return () => {
       window.removeEventListener('admin-messages-incoming', handleLiveRefresh);
     };
-  }, [loadMessages]);
+  }, [loadMessages, loadEmailStatus]);
+
+  const handleRetryEmail = async (msg: VisitorMessage) => {
+    if (retryingEmailId) return;
+    setRetryingEmailId(msg.id);
+    setActionBanner(null);
+
+    try {
+      const res = await fetch(`/api/admin/messages/${encodeURIComponent(msg.id)}/retry-email`, {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        credentials: 'include',
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to retry email notification.');
+      }
+
+      if (data.message) {
+        setMessages((prev) => prev.map((m) => (m.id === msg.id ? data.message : m)));
+      }
+
+      if (data.emailSent) {
+        setActionBanner({
+          type: 'success',
+          message: `Email notification sent for message from "${msg.name}".`,
+        });
+      } else {
+        setActionBanner({
+          type: 'error',
+          message:
+            data.emailStatus === 'not_configured'
+              ? `Email still not configured: ${data.emailError || 'missing server email variables'}.`
+              : `Email delivery failed: ${data.emailError || 'provider returned an error'}.`,
+        });
+      }
+      loadEmailStatus();
+    } catch (err: any) {
+      setActionBanner({
+        type: 'error',
+        message: err?.message || 'Unable to retry email notification.',
+      });
+    } finally {
+      setRetryingEmailId(null);
+    }
+  };
 
   const handleToggleReadStatus = async (msg: VisitorMessage, nextIsRead: boolean) => {
     if (updatingId) return;
@@ -376,6 +466,79 @@ export const AdminMessages: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* Email Delivery Configuration Banner */}
+      {emailConfigStatus && !emailConfigStatus.configured && (
+        <div
+          role="status"
+          data-testid="email-config-warning-banner"
+          style={{
+            padding: '12px 16px',
+            marginBottom: '20px',
+            borderRadius: '10px',
+            backgroundColor: 'rgba(245, 158, 11, 0.12)',
+            border: '1px solid rgba(245, 158, 11, 0.42)',
+            color: '#fcd34d',
+            fontSize: '0.84rem',
+            lineHeight: 1.5,
+          }}
+        >
+          <strong style={{ color: '#fde68a' }}>
+            <i className="fas fa-exclamation-triangle" style={{ marginRight: '8px' }}></i>
+            Email notifications are not configured on the server.
+          </strong>{' '}
+          Every visitor message is still saved safely in this inbox. To enable free email alerts via Brevo (no domain purchase required), add:{' '}
+          <code style={{ color: '#fff', background: 'rgba(0,0,0,0.3)', padding: '1px 5px', borderRadius: '4px' }}>
+            {emailConfigStatus.missing.join(', ')}
+          </code>{' '}
+          (optional:{' '}
+          <code style={{ color: '#fff', background: 'rgba(0,0,0,0.3)', padding: '1px 5px', borderRadius: '4px' }}>
+            BREVO_SENDER_NAME
+          </code>
+          ,{' '}
+          <code style={{ color: '#fff', background: 'rgba(0,0,0,0.3)', padding: '1px 5px', borderRadius: '4px' }}>
+            CONTACT_TO_EMAIL
+          </code>
+          ).
+          {emailConfigStatus.note && (
+            <div style={{ marginTop: '6px', color: '#fde68a', fontSize: '0.78rem' }}>
+              {emailConfigStatus.note}
+            </div>
+          )}
+        </div>
+      )}
+
+      {emailConfigStatus && emailConfigStatus.configured && (
+        <div
+          role="status"
+          data-testid="email-config-active-banner"
+          style={{
+            padding: '10px 14px',
+            marginBottom: '20px',
+            borderRadius: '10px',
+            backgroundColor: 'rgba(16, 185, 129, 0.1)',
+            border: '1px solid rgba(16, 185, 129, 0.35)',
+            color: '#6ee7b7',
+            fontSize: '0.82rem',
+            lineHeight: 1.45,
+          }}
+        >
+          <i className="fas fa-check-circle" style={{ marginRight: '8px' }}></i>
+          Email notifications active via{' '}
+          <strong style={{ color: '#a7f3d0', textTransform: 'uppercase' }}>
+            {emailConfigStatus.activeProvider}
+          </strong>
+          {emailConfigStatus.toEmailMasked && (
+            <span> (recipient: {emailConfigStatus.toEmailMasked})</span>
+          )}
+          .
+          {emailConfigStatus.note && (
+            <div style={{ marginTop: '4px', color: '#a7f3d0', fontSize: '0.76rem' }}>
+              {emailConfigStatus.note}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Action Feedback Banner */}
       {actionBanner && (
@@ -755,9 +918,9 @@ export const AdminMessages: React.FC = () => {
                         }}
                       >
                         {selectedMessage.emailDeliveryStatus === 'sent'
-                          ? 'Email Sent'
+                          ? `Email Sent${selectedMessage.emailProvider ? ` (${selectedMessage.emailProvider === 'brevo' ? 'Brevo' : 'Resend'})` : ''}`
                           : selectedMessage.emailDeliveryStatus === 'failed'
-                          ? 'Email Failed'
+                          ? `Email Failed${selectedMessage.emailProvider ? ` (${selectedMessage.emailProvider === 'brevo' ? 'Brevo' : 'Resend'})` : ''}`
                           : 'Email Not Configured'}
                       </span>
                     )}
@@ -820,6 +983,59 @@ export const AdminMessages: React.FC = () => {
                     >
                       <i className="fas fa-envelope"></i>
                       <span>Mark as Unread</span>
+                    </button>
+                  )}
+
+                  <a
+                    href={`mailto:${selectedMessage.email}?subject=${encodeURIComponent(`Re: ${selectedMessage.subject}`)}`}
+                    style={{
+                      padding: '8px 14px',
+                      backgroundColor: '#18181b',
+                      border: '1px solid rgba(96, 165, 250, 0.45)',
+                      borderRadius: '8px',
+                      color: '#93c5fd',
+                      fontSize: '0.82rem',
+                      fontWeight: 600,
+                      textDecoration: 'none',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                    }}
+                  >
+                    <i className="fas fa-reply"></i>
+                    <span>Reply via Email</span>
+                  </a>
+
+                  {selectedMessage.emailDeliveryStatus !== 'sent' && (
+                    <button
+                      type="button"
+                      data-testid="retry-email-btn"
+                      onClick={() => handleRetryEmail(selectedMessage)}
+                      disabled={retryingEmailId === selectedMessage.id}
+                      style={{
+                        padding: '8px 14px',
+                        backgroundColor: 'rgba(245, 158, 11, 0.14)',
+                        border: '1px solid rgba(245, 158, 11, 0.4)',
+                        borderRadius: '8px',
+                        color: '#fcd34d',
+                        fontSize: '0.82rem',
+                        fontWeight: 600,
+                        cursor: retryingEmailId === selectedMessage.id ? 'not-allowed' : 'pointer',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                      }}
+                    >
+                      <i
+                        className={
+                          retryingEmailId === selectedMessage.id
+                            ? 'fas fa-spinner fa-spin'
+                            : 'fas fa-redo'
+                        }
+                      ></i>
+                      <span>
+                        {retryingEmailId === selectedMessage.id ? 'Retrying...' : 'Retry Email'}
+                      </span>
                     </button>
                   )}
 

@@ -1,3 +1,5 @@
+export type EmailProvider = 'brevo' | 'resend';
+
 export interface ContactEmailPayload {
   id: string;
   name: string;
@@ -9,10 +11,31 @@ export interface ContactEmailPayload {
 
 export interface ContactEmailResult {
   status: 'sent' | 'not_configured' | 'failed';
-  provider?: 'resend';
+  provider?: EmailProvider;
   messageId?: string;
   error?: string;
 }
+
+export interface ContactEmailConfig {
+  configured: boolean;
+  activeProvider: EmailProvider | null;
+  requestedProvider: 'auto' | EmailProvider;
+  brevoConfigured: boolean;
+  resendConfigured: boolean;
+  resendUsesRestrictedOnboardingSender: boolean;
+  toEmail: string;
+  brevoSenderEmail: string;
+  brevoSenderName: string;
+  resendApiKey: string;
+  brevoApiKey: string;
+  resendFromEmail: string;
+  missing: string[];
+  note?: string;
+}
+
+const DEFAULT_NOTIFICATION_RECIPIENT = 'mayurhr57@gmail.com';
+const RESTRICTED_RESEND_SENDER = 'onboarding@resend.dev';
+const REQUEST_TIMEOUT_MS = 10_000;
 
 function escapeHtml(input: string): string {
   return input
@@ -27,50 +50,21 @@ function stripHeaderNewlines(value: string): string {
   return value.replace(/[\r\n]+/g, ' ').trim();
 }
 
-export function getContactEmailConfig(): {
-  configured: boolean;
-  apiKey: string;
-  toEmail: string;
-  fromEmail: string;
-  missing: string[];
-} {
-  const apiKey = (process.env.RESEND_API_KEY || '').trim();
-  const toEmail = (
-    process.env.CONTACT_TO_EMAIL ||
-    process.env.ADMIN_EMAIL ||
-    ''
-  ).trim();
-  const fromEmail = (
-    process.env.CONTACT_FROM_EMAIL || 'Portfolio Contact <onboarding@resend.dev>'
-  ).trim();
-
-  const missing: string[] = [];
-  if (!apiKey) missing.push('RESEND_API_KEY');
-  if (!toEmail) missing.push('CONTACT_TO_EMAIL');
-
-  return {
-    configured: Boolean(apiKey && toEmail),
-    apiKey,
-    toEmail,
-    fromEmail,
-    missing,
-  };
+function isValidEmail(email: string): boolean {
+  return /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(email);
 }
 
-export async function sendContactNotificationEmail(
-  payload: ContactEmailPayload
-): Promise<ContactEmailResult> {
-  const cfg = getContactEmailConfig();
-  if (!cfg.configured) {
-    return {
-      status: 'not_configured',
-      error: `Missing server environment variable(s): ${cfg.missing.join(', ')}`,
-    };
-  }
+function extractEmailAddress(raw: string): string {
+  const cleaned = stripHeaderNewlines(raw);
+  const angleMatch = cleaned.match(/<([^<>]+)>/);
+  const candidate = (angleMatch ? angleMatch[1] : cleaned).trim();
+  return isValidEmail(candidate) ? candidate : '';
+}
 
+function buildEmailContent(payload: ContactEmailPayload) {
   const safeSubject = stripHeaderNewlines(payload.subject || 'New Portfolio Inquiry').slice(0, 180);
   const safeName = stripHeaderNewlines(payload.name || 'Visitor').slice(0, 120);
-  const safeReplyTo = stripHeaderNewlines(payload.email || '');
+  const safeReplyTo = extractEmailAddress(payload.email || '');
   const formattedTime = new Date(payload.timestamp).toUTCString();
 
   const html = `
@@ -110,20 +104,227 @@ export async function sendContactNotificationEmail(
     payload.message,
   ].join('\n');
 
+  return {
+    safeSubject,
+    safeName,
+    safeReplyTo,
+    emailSubject: `[Portfolio] ${safeSubject} — from ${safeName}`,
+    html,
+    text,
+  };
+}
+
+function isFreeConsumerEmailDomain(email: string): boolean {
+  const domain = (email.split('@')[1] || '').toLowerCase();
+  return ['gmail.com', 'googlemail.com', 'yahoo.com', 'outlook.com', 'hotmail.com', 'live.com', 'icloud.com'].includes(domain);
+}
+
+export function getContactEmailConfig(): ContactEmailConfig {
+  const requestedRaw = (process.env.EMAIL_PROVIDER || 'auto').trim().toLowerCase();
+  const requestedProvider: 'auto' | EmailProvider =
+    requestedRaw === 'brevo' || requestedRaw === 'resend' ? requestedRaw : 'auto';
+
+  // Recipient defaults to the portfolio owner's public contact email if not overridden
+  const rawToEmail = (
+    process.env.CONTACT_TO_EMAIL ||
+    process.env.ADMIN_EMAIL ||
+    DEFAULT_NOTIFICATION_RECIPIENT
+  ).trim();
+  const toEmail = extractEmailAddress(rawToEmail);
+
+  // Brevo free-tier transactional API v3 configuration
+  const brevoApiKey = (process.env.BREVO_API_KEY || '').trim();
+  const rawContactFrom = (process.env.CONTACT_FROM_EMAIL || '').trim();
+  const rawBrevoSender = (process.env.BREVO_SENDER_EMAIL || '').trim();
+  const fallbackSender =
+    rawContactFrom && !rawContactFrom.toLowerCase().includes(RESTRICTED_RESEND_SENDER)
+      ? extractEmailAddress(rawContactFrom)
+      : '';
+  const brevoSenderEmail = extractEmailAddress(rawBrevoSender) || fallbackSender;
+  const brevoSenderName =
+    stripHeaderNewlines(process.env.BREVO_SENDER_NAME || 'Portfolio Contact').slice(0, 80) ||
+    'Portfolio Contact';
+  const brevoConfigured = Boolean(brevoApiKey && brevoSenderEmail && toEmail);
+
+  // Existing Resend configuration (preserved, not dependent on restricted onboarding sender)
+  const resendApiKey = (process.env.RESEND_API_KEY || '').trim();
+  const resendFromEmail =
+    rawContactFrom || `Portfolio Contact <${RESTRICTED_RESEND_SENDER}>`;
+  const resendUsesRestrictedOnboardingSender = resendFromEmail
+    .toLowerCase()
+    .includes(RESTRICTED_RESEND_SENDER);
+  const resendConfigured = Boolean(resendApiKey && toEmail);
+
+  let activeProvider: EmailProvider | null = null;
+  const missing: string[] = [];
+  let note: string | undefined;
+
+  if (requestedProvider === 'brevo') {
+    if (brevoConfigured) {
+      activeProvider = 'brevo';
+    } else {
+      if (!brevoApiKey) missing.push('BREVO_API_KEY');
+      if (!brevoSenderEmail) missing.push('BREVO_SENDER_EMAIL');
+      if (!toEmail) missing.push('CONTACT_TO_EMAIL');
+    }
+  } else if (requestedProvider === 'resend') {
+    if (resendConfigured) {
+      activeProvider = 'resend';
+      if (resendUsesRestrictedOnboardingSender) {
+        note =
+          'Resend is using onboarding@resend.dev, which is restricted for production sending. Configure Brevo or a verified domain sender.';
+      }
+    } else {
+      if (!resendApiKey) missing.push('RESEND_API_KEY');
+      if (!toEmail) missing.push('CONTACT_TO_EMAIL');
+    }
+  } else {
+    // Auto mode: prefer Brevo; use Resend only if configured with a non-onboarding sender
+    if (brevoConfigured) {
+      activeProvider = 'brevo';
+      if (isFreeConsumerEmailDomain(brevoSenderEmail)) {
+        note =
+          'Using a free email sender with Brevo. For DMARC compliance, Brevo rewrites the sender domain automatically (e.g., to brevosend.com / t-sender-sib.com) without requiring a custom domain. Check Spam once and mark "Not spam" if needed.';
+      }
+    } else if (resendConfigured && !resendUsesRestrictedOnboardingSender) {
+      activeProvider = 'resend';
+    } else {
+      if (!brevoApiKey) missing.push('BREVO_API_KEY');
+      if (!brevoSenderEmail) missing.push('BREVO_SENDER_EMAIL');
+      if (!toEmail) missing.push('CONTACT_TO_EMAIL');
+      if (resendConfigured && resendUsesRestrictedOnboardingSender) {
+        note =
+          'Resend key is set, but onboarding@resend.dev is restricted for production delivery. Add BREVO_API_KEY + BREVO_SENDER_EMAIL (free, no domain required) or a verified domain in CONTACT_FROM_EMAIL.';
+      }
+    }
+  }
+
+  return {
+    configured: Boolean(activeProvider),
+    activeProvider,
+    requestedProvider,
+    brevoConfigured,
+    resendConfigured,
+    resendUsesRestrictedOnboardingSender,
+    toEmail,
+    brevoSenderEmail,
+    brevoSenderName,
+    resendApiKey,
+    brevoApiKey,
+    resendFromEmail,
+    missing,
+    note,
+  };
+}
+
+async function fetchWithTimeout(url: string, init: RequestInit): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   try {
-    const response = await fetch('https://api.resend.com/emails', {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function sendViaBrevo(
+  cfg: ContactEmailConfig,
+  payload: ContactEmailPayload
+): Promise<ContactEmailResult> {
+  const content = buildEmailContent(payload);
+
+  const body: Record<string, unknown> = {
+    sender: {
+      name: cfg.brevoSenderName,
+      email: cfg.brevoSenderEmail,
+    },
+    to: [
+      {
+        email: cfg.toEmail,
+        name: 'Mayur H R',
+      },
+    ],
+    subject: content.emailSubject,
+    htmlContent: content.html,
+    textContent: content.text,
+  };
+
+  if (content.safeReplyTo) {
+    body.replyTo = {
+      email: content.safeReplyTo,
+      name: content.safeName,
+    };
+  }
+
+  try {
+    const response = await fetchWithTimeout('https://api.brevo.com/v3/smtp/email', {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${cfg.apiKey}`,
+        accept: 'application/json',
+        'api-key': cfg.brevoApiKey,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify(body),
+    });
+
+    const bodyText = await response.text().catch(() => '');
+    let parsed: any = null;
+    try {
+      parsed = bodyText ? JSON.parse(bodyText) : null;
+    } catch {
+      parsed = null;
+    }
+
+    if (!response.ok) {
+      const errDetail =
+        parsed?.message || parsed?.code || bodyText || `HTTP ${response.status}`;
+      console.error('[ContactEmail] Brevo delivery failed:', response.status, errDetail);
+      return {
+        status: 'failed',
+        provider: 'brevo',
+        error: String(errDetail).slice(0, 300),
+      };
+    }
+
+    return {
+      status: 'sent',
+      provider: 'brevo',
+      messageId: typeof parsed?.messageId === 'string' ? parsed.messageId : undefined,
+    };
+  } catch (err: any) {
+    const errMsg =
+      err?.name === 'AbortError'
+        ? 'Brevo API request timed out.'
+        : err?.message || 'Network error while sending email via Brevo.';
+    console.error('[ContactEmail] Brevo request error:', errMsg);
+    return {
+      status: 'failed',
+      provider: 'brevo',
+      error: String(errMsg).slice(0, 300),
+    };
+  }
+}
+
+async function sendViaResend(
+  cfg: ContactEmailConfig,
+  payload: ContactEmailPayload
+): Promise<ContactEmailResult> {
+  const content = buildEmailContent(payload);
+
+  try {
+    const response = await fetchWithTimeout('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${cfg.resendApiKey}`,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        from: cfg.fromEmail,
+        from: cfg.resendFromEmail,
         to: [cfg.toEmail],
-        reply_to: safeReplyTo,
-        subject: `[Portfolio] ${safeSubject} — from ${safeName}`,
-        html,
-        text,
+        ...(content.safeReplyTo ? { reply_to: content.safeReplyTo } : {}),
+        subject: content.emailSubject,
+        html: content.html,
+        text: content.text,
       }),
     });
 
@@ -151,7 +352,10 @@ export async function sendContactNotificationEmail(
       messageId: typeof parsed?.id === 'string' ? parsed.id : undefined,
     };
   } catch (err: any) {
-    const errMsg = err?.message || 'Network error while sending email.';
+    const errMsg =
+      err?.name === 'AbortError'
+        ? 'Resend API request timed out.'
+        : err?.message || 'Network error while sending email via Resend.';
     console.error('[ContactEmail] Resend request error:', errMsg);
     return {
       status: 'failed',
@@ -159,4 +363,26 @@ export async function sendContactNotificationEmail(
       error: String(errMsg).slice(0, 300),
     };
   }
+}
+
+export async function sendContactNotificationEmail(
+  payload: ContactEmailPayload
+): Promise<ContactEmailResult> {
+  const cfg = getContactEmailConfig();
+  if (!cfg.configured || !cfg.activeProvider) {
+    const reason =
+      cfg.missing.length > 0
+        ? `Missing server environment variable(s): ${cfg.missing.join(', ')}`
+        : cfg.note || 'No production email provider is configured.';
+    return {
+      status: 'not_configured',
+      error: reason,
+    };
+  }
+
+  if (cfg.activeProvider === 'brevo') {
+    return sendViaBrevo(cfg, payload);
+  }
+
+  return sendViaResend(cfg, payload);
 }

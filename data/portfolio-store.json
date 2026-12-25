@@ -5,7 +5,7 @@
       "title": "Smart AI Travel Planner – Intelligent Travel & Booking Management System",
       "description": "An AI-powered travel planning platform that helps users plan and manage complete trips through intelligent itinerary generation, travel recommendations, budget management, and an AI travel assistant. It combines AI agent orchestration with travel-related services to create a comprehensive travel-planning experience.",
       "cardDescription": "An AI-powered travel planning platform that creates personalized itineraries, helps explore destinations and simplifies trip planning.",
-      "image": "/assest/projects/smart_ai_travel_planner.jpg",
+      "image": "",
       "category": "ai",
       "cardTech": [
         "React",
@@ -188,7 +188,7 @@
       "category": "Research Publication",
       "featured": true,
       "viewAchievement": true,
-      "driveLink": "/assets/aistudio/hbrp_publication_822305c3.pdf",
+      "driveLink": "",
       "github": "https://github.com/bharath2957s/Digital-Vision-Companion.git",
       "achievement": {
         "experience": "Successfully published my mini-project research paper, Digital Vision Companion, in Recent Trends in Computer Graphics and Multimedia Technology. The project explores an AI-powered assistive vision system integrating object detection, text reading and audio guidance to support visually impaired individuals. This achievement represents my practical project development and research experience.",
@@ -211,17 +211,12 @@
       "order": 1,
       "createdAt": "2026-12-24T12:24:13.970Z",
       "updatedAt": "2026-12-24T13:07:54.771Z",
-      "thumbnailUrl": "/assets/aistudio/hbrp_publication_thumb.png",
+      "thumbnailUrl": "",
       "links": [
         {
           "id": "dvc_link_doi",
           "headline": "Published Paper (DOI)",
           "url": "https://doi.org/10.5281/zenodo.24998721"
-        },
-        {
-          "id": "dvc_link_cert",
-          "headline": "Publication Certificate",
-          "url": "/assets/aistudio/hbrp_publication_822305c3.pdf"
         },
         {
           "id": "dvc_link_github",
@@ -1128,7 +1123,7 @@
     "name": "Mayur H R",
     "tagline": "\"Passionate about Learning & Growth\"",
     "aboutParagraphs": [
-      "I'm a Web Developer from Honnali, Davanagere, passionate about creating functional and user-friendly websites. I enjoy turning ideas into reality through clean code and intuitive designs.",
+      "I'm a Web Developer from Shimoga, passionate about creating functional and user-friendly websites. I enjoy turning ideas into reality through clean code and intuitive designs.",
       "My focus is on building responsive websites that deliver great user experiences. I pay attention to details and ensure my work meets both technical requirements and design standards."
     ],
     "profileImageUrl": "https://drive.google.com/thumbnail?id=1EUeICFZ7u0iSG1M5HDmMMpz19uExqvo-&sz=w2000",
@@ -1136,13 +1131,13 @@
   },
   "resume": {
     "id": "main",
-    "resumePdfUrl": "/assets/aistudio/Mayur_HR_resume_44a21ff2.pdf",
-    "downloadUrl": "/assets/aistudio/Mayur_HR_resume_44a21ff2.pdf",
+    "resumePdfUrl": "",
+    "downloadUrl": "",
     "status": "published",
     "updatedAt": "2026-11-15T11:13:09.985Z",
     "fileName": "Mayur_HR_resume.pdf"
   },
-  "lastUpdated": "2026-12-24T13:08:06.733Z",
+  "lastUpdated": "2026-12-25T10:19:11.381Z",
   "qualifications": [
     {
       "id": "qual_001",
@@ -1512,9 +1507,9 @@
     {
       "id": "social_location",
       "platform": "Location",
-      "url": "https://www.google.com/maps/search/?api=1&query=Honnali+Davanagere+Karnataka+India",
+      "url": "https://www.google.com/maps/search/?api=1&query=Shimoga+Karnataka+India",
       "icon": "location-outline",
-      "title": "Honnali, Davanagere, Karnataka, India",
+      "title": "Shimoga, Karnataka, India",
       "order": 1,
       "isActive": true
     },
@@ -4782,6 +4777,78 @@
       "deviceCategory": "desktop",
       "referrer": "direct",
       "engagementSeconds": 2,
+      "metadata": {},
+      "isTest": false
+    },
+    {
+      "id": "evt_1798191491854_a818t6",
+      "eventType": "engagement_heartbeat",
+      "visitorId": "vid_my1grwut_5kowam2v",
+      "sessionId": "sid_my2rot72_fhfadfxh",
+      "timestamp": "2026-12-25T09:38:11.854Z",
+      "deviceCategory": "desktop",
+      "referrer": "aistudio.google.com",
+      "engagementSeconds": 13,
+      "metadata": {},
+      "isTest": false
+    },
+    {
+      "id": "evt_1798193631495_q5iq6r",
+      "eventType": "engagement_heartbeat",
+      "visitorId": "vid_my1grwut_5kowam2v",
+      "sessionId": "sid_my2rot72_fhfadfxh",
+      "timestamp": "2026-12-25T10:13:51.495Z",
+      "deviceCategory": "desktop",
+      "referrer": "aistudio.google.com",
+      "engagementSeconds": 7,
+      "metadata": {},
+      "isTest": false
+    },
+    {
+      "id": "evt_1798193721770_rjzrk2",
+      "eventType": "engagement_heartbeat",
+      "visitorId": "vid_my1grwut_5kowam2v",
+      "sessionId": "sid_my2rot72_fhfadfxh",
+      "timestamp": "2026-12-25T10:15:21.770Z",
+      "deviceCategory": "desktop",
+      "referrer": "aistudio.google.com",
+      "engagementSeconds": 2,
+      "metadata": {},
+      "isTest": false
+    },
+    {
+      "id": "evt_1798193861446_9wksv7",
+      "eventType": "engagement_heartbeat",
+      "visitorId": "vid_my1grwut_5kowam2v",
+      "sessionId": "sid_my2rot72_fhfadfxh",
+      "timestamp": "2026-12-25T10:17:41.446Z",
+      "deviceCategory": "desktop",
+      "referrer": "aistudio.google.com",
+      "engagementSeconds": 13,
+      "metadata": {},
+      "isTest": false
+    },
+    {
+      "id": "evt_1798193921388_i18x10",
+      "eventType": "engagement_heartbeat",
+      "visitorId": "vid_my1grwut_5kowam2v",
+      "sessionId": "sid_my2rot72_fhfadfxh",
+      "timestamp": "2026-12-25T10:18:41.388Z",
+      "deviceCategory": "desktop",
+      "referrer": "aistudio.google.com",
+      "engagementSeconds": 22,
+      "metadata": {},
+      "isTest": false
+    },
+    {
+      "id": "evt_1798193951381_t2qh1s",
+      "eventType": "engagement_heartbeat",
+      "visitorId": "vid_my1grwut_5kowam2v",
+      "sessionId": "sid_my2rot72_fhfadfxh",
+      "timestamp": "2026-12-25T10:19:11.381Z",
+      "deviceCategory": "desktop",
+      "referrer": "aistudio.google.com",
+      "engagementSeconds": 30,
       "metadata": {},
       "isTest": false
     }

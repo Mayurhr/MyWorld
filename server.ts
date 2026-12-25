@@ -4,7 +4,10 @@ import crypto from 'crypto';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
-import { sendContactNotificationEmail } from './src/server/emailService.ts';
+import {
+  getContactEmailConfig,
+  sendContactNotificationEmail,
+} from './src/server/emailService.ts';
 import {
   initAuth,
   isAuthConfigured,
@@ -35,7 +38,6 @@ import {
   appendAnalyticsEventsToStore,
   deleteAnalyticsEventsByIds,
   resetAnalyticsEventsInStore,
-  deleteMediaByPublicIdInStore,
   seedPortfolioStoreToFirestore,
   DEFAULT_SITE_SETTINGS,
   type ProjectItem,
@@ -97,10 +99,7 @@ app.disable('x-powered-by');
 
 // Prevent stale HTTP caching on public portfolio data and protected admin endpoints
 app.use((req, res, next) => {
-  if (
-    req.path.startsWith('/api/admin') ||
-    (req.path.startsWith('/api/public') && !req.path.startsWith('/api/public/cloudinary/pdf'))
-  ) {
+  if (req.path.startsWith('/api/admin') || req.path.startsWith('/api/public')) {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
     res.setHeader('Pragma', 'no-cache');
     res.setHeader('Expires', '0');
@@ -187,6 +186,7 @@ function sanitizeAdminMessage(msg: ContactMessage) {
     readAt: msg.readAt,
     notifiedAt: msg.notifiedAt,
     emailDeliveryStatus: msg.emailDeliveryStatus,
+    emailProvider: msg.emailProvider,
     emailError: msg.emailError,
   };
 }
@@ -429,730 +429,214 @@ app.get('/api/public/profile', (req, res) => {
   res.json(store.profile);
 });
 
-let cachedDirectPdfAllowed: boolean | null = null;
-
-function buildCloudinaryPublicPdfBridgeUrl(params: {
-  publicId: string;
-  resourceType?: 'image' | 'raw' | 'video';
-  fileName?: string;
-  download?: boolean;
-}): string {
-  const qs = new URLSearchParams({
-    publicId: params.publicId,
-    rt: params.resourceType || 'image',
-  });
-  if (params.fileName) {
-    qs.set('filename', params.fileName);
-  }
-  if (params.download) {
-    qs.set('download', '1');
-  }
-  return `/api/public/cloudinary/pdf?${qs.toString()}`;
-}
-
-function parseCloudinaryAssetFromUrl(
-  rawUrl: string,
-  expectedCloudName: string
-): { publicId: string; resourceType: 'image' | 'raw' | 'video' } | null {
-  const trimmed = rawUrl.trim();
-  const prefix = `https://res.cloudinary.com/${expectedCloudName}/`;
-  if (!trimmed.startsWith(prefix)) return null;
-
-  const rest = trimmed.slice(prefix.length);
-  const match = rest.match(
-    /^(image|raw|video)\/upload\/(?:[^/]+\/)*?(?:v\d+\/)?(portfolio-media\/[a-zA-Z0-9/_-]+?)(?:\.([a-zA-Z0-9]+))?(?:\?.*)?$/
-  );
-  if (!match) return null;
-
-  const rType = match[1] as 'image' | 'raw' | 'video';
-  const publicId = match[2];
-  if (!/^[a-zA-Z0-9/_-]+$/.test(publicId) || publicId.length > 500) {
-    return null;
-  }
-  return { publicId, resourceType: rType };
-}
-
-function sanitizePdfFilename(raw?: unknown): string {
-  const cleaned =
-    typeof raw === 'string'
-      ? raw
-          .trim()
-          .replace(/[^\w.\- ]+/g, '_')
-          .replace(/^_+|_+$/g, '')
-      : '';
-  const base = cleaned || 'document.pdf';
-  return base.toLowerCase().endsWith('.pdf') ? base.slice(0, 140) : `${base.slice(0, 136)}.pdf`;
-}
-
 app.get('/api/public/resume', (req, res) => {
   const store = loadStore();
   res.json(store.resume);
 });
 
-app.get('/api/public/media', (req, res) => {
-  const store = loadStore();
-  const published = (store.mediaAssets || []).filter((m) => m.status === 'published');
-  res.json(published);
-});
-
 /**
- * Checks whether a given Cloudinary publicId is authorized for public or admin viewing.
+ * POST /api/admin/drive/validate
+ * Checks whether a Google Drive sharing link is publicly accessible ('Anyone with the link - Viewer')
+ * and detects whether it resolves to an image or PDF. Strict allowlist prevents SSRF.
  */
-function checkIsCloudinaryPdfAuthorized(publicId: string, isAdminReq: boolean): boolean {
-  if (isAdminReq) return true;
-  const store = loadStore();
-
-  const matchesResume =
-    store.resume.status === 'published' &&
-    (store.resume.publicId === publicId ||
-      store.resume.storagePath === publicId ||
-      Boolean(store.resume.resumePdfUrl && store.resume.resumePdfUrl.includes(publicId)) ||
-      Boolean(store.resume.cloudinaryUrl && store.resume.cloudinaryUrl.includes(publicId)) ||
-      Boolean(
-        Array.isArray(store.resume.history) &&
-          store.resume.history.some(
-            (h) =>
-              h.publicId === publicId ||
-              h.storagePath === publicId ||
-              h.resumePdfUrl?.includes(publicId) ||
-              h.cloudinaryUrl?.includes(publicId)
-          )
-      ));
-
-  if (matchesResume) return true;
-
-  const matchesCert = store.certificates.some(
-    (c) =>
-      c.status === 'published' &&
-      (c.publicId === publicId ||
-        c.storagePath === publicId ||
-        c.driveLink?.includes(publicId) ||
-        c.cloudinaryUrl?.includes(publicId))
-  );
-
-  if (matchesCert) return true;
-
-  const matchesMedia = (store.mediaAssets || []).some(
-    (m) =>
-      m.status === 'published' &&
-      (m.publicId === publicId ||
-        m.storagePath === publicId ||
-        m.downloadUrl?.includes(publicId) ||
-        m.cloudinaryUrl?.includes(publicId))
-  );
-
-  return Boolean(matchesMedia);
-}
-
-/**
- * GET /api/public/cloudinary/status
- * Public non-sensitive capability check so viewers know whether direct CDN PDF delivery
- * is permitted or whether the server-signed PDF bridge should be used.
- */
-app.get('/api/public/cloudinary/status', (req, res) => {
-  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
-  const cfg = getCloudinaryConfig();
-  res.json({
-    configured: cfg.configured,
-    directPdfAllowed: cachedDirectPdfAllowed === true,
-  });
-});
-
-/**
- * GET /api/public/cloudinary/pdf
- * Delivers published portfolio PDFs stored in Cloudinary without exposing CLOUDINARY_API_SECRET.
- * Works both when direct Cloudinary CDN PDF delivery is enabled AND when Cloudinary's account-level
- * PDF/ZIP CDN restriction returns 401 ("deny or ACL failure").
- */
-app.get('/api/public/cloudinary/pdf', async (req, res) => {
-  const cfg = getCloudinaryConfig();
-  if (!cfg.configured) {
-    res.status(503).json({ error: 'Cloudinary is not configured on the server.' });
+app.post('/api/admin/drive/validate', requireAdminAuth, async (req, res) => {
+  const rawUrl = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
+  if (!rawUrl || rawUrl.length > 2000) {
+    res.status(400).json({ error: 'Please provide a valid Google Drive sharing link.' });
     return;
   }
 
-  let publicId = typeof req.query.publicId === 'string' ? req.query.publicId.trim() : '';
-  let preferredRt: 'image' | 'raw' | 'video' =
-    req.query.rt === 'raw' || req.query.rt === 'video' ? req.query.rt : 'image';
-
-  if (!publicId && typeof req.query.url === 'string' && req.query.url.trim()) {
-    const parsed = parseCloudinaryAssetFromUrl(req.query.url, cfg.cloudName);
-    if (parsed) {
-      publicId = parsed.publicId;
-      preferredRt = parsed.resourceType;
+  let parsedHost = '';
+  try {
+    const u = new URL(rawUrl);
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') {
+      res.status(400).json({ error: 'Only http(s) Google Drive links are supported.' });
+      return;
     }
+    parsedHost = u.hostname.toLowerCase();
+  } catch {
+    res.status(400).json({ error: 'Invalid URL format.' });
+    return;
   }
 
   if (
-    !publicId ||
-    publicId.length > 500 ||
-    !/^portfolio-media\/[a-zA-Z0-9/_-]+$/.test(publicId)
+    parsedHost !== 'drive.google.com' &&
+    parsedHost !== 'docs.google.com' &&
+    parsedHost !== 'lh3.googleusercontent.com'
   ) {
-    res.status(400).json({ error: 'Valid Cloudinary portfolio-media publicId is required.' });
+    res.status(400).json({
+      error: 'Only Google Drive links (drive.google.com / docs.google.com) can be validated here.',
+    });
     return;
   }
 
-  const isAdminReq = Boolean(getAdminSession(extractAdminToken(req, true)));
-  const isAuthorized = checkIsCloudinaryPdfAuthorized(publicId, isAdminReq);
+  const matchD = rawUrl.match(/\/(?:file\/)?d\/([a-zA-Z0-9_-]{10,})/);
+  const matchId = rawUrl.match(/[?&]id=([a-zA-Z0-9_-]{10,})/);
+  const fileId = (matchD?.[1] || matchId?.[1] || '').trim();
 
-  if (!isAuthorized) {
-    res.status(403).json({ error: 'Forbidden: This PDF document is not published.' });
+  if (!fileId || !/^[a-zA-Z0-9_-]{10,120}$/.test(fileId)) {
+    res.json({
+      valid: false,
+      accessible: false,
+      isPrivate: false,
+      mimeType: '',
+      fileKind: 'unknown',
+      fileId: '',
+      thumbnailUrl: '',
+      previewUrl: '',
+      directViewUrl: '',
+      warning:
+        'Could not extract a valid Google Drive file ID. Use a sharing link like https://drive.google.com/file/d/FILE_ID/view',
+    });
     return;
   }
 
-  const isDownload = req.query.download === '1' || req.query.download === 'true';
-  const safeFileName = sanitizePdfFilename(req.query.filename);
-  const candidateTypes: Array<'image' | 'raw'> =
-    preferredRt === 'raw' ? ['raw', 'image'] : ['image', 'raw'];
+  const encodedId = encodeURIComponent(fileId);
+  const thumbnailUrl = `https://drive.google.com/thumbnail?id=${encodedId}&sz=w1200`;
+  const previewUrl = `https://drive.google.com/file/d/${encodedId}/preview`;
+  const directViewUrl = `https://drive.google.com/file/d/${encodedId}/view`;
+  const thumbProbeUrl = `https://drive.google.com/thumbnail?id=${encodedId}&sz=w400`;
+  const downloadProbeUrl = `https://drive.google.com/uc?export=download&id=${encodedId}`;
+
+  const fetchWithTimeout = async (target: string, method: 'HEAD' | 'GET') => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    try {
+      return await fetch(target, {
+        method,
+        redirect: 'manual',
+        signal: controller.signal,
+        headers: { 'User-Agent': 'PortfolioDriveValidator/1.0' },
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+  };
 
   try {
-    // Try direct CDN URL first only if known allowed or untested
-    if (cachedDirectPdfAllowed !== false) {
-      const directCdnCandidate = `https://res.cloudinary.com/${encodeURIComponent(
-        cfg.cloudName
-      )}/${preferredRt}/upload/${publicId}${preferredRt === 'raw' ? '' : '.pdf'}`;
-      const directRes = await fetch(directCdnCandidate, { method: 'GET' }).catch(() => null);
-      if (directRes && directRes.ok) {
-        const directBuf = Buffer.from(await directRes.arrayBuffer());
-        const isPdfType = (directRes.headers.get('content-type') || '').includes('application/pdf');
-        const isPdfMagic = directBuf.length >= 4 && directBuf.subarray(0, 4).toString('ascii') === '%PDF';
-        if (directBuf.length > 0 && (isPdfType || isPdfMagic)) {
-          cachedDirectPdfAllowed = true;
-          res.setHeader('Content-Type', 'application/pdf');
-          res.setHeader(
-            'Content-Disposition',
-            `${isDownload ? 'attachment' : 'inline'}; filename="${safeFileName}"`
-          );
-          res.setHeader('Content-Length', String(directBuf.length));
-          res.setHeader('X-Content-Type-Options', 'nosniff');
-          res.setHeader('Cache-Control', isAdminReq ? 'private, max-age=120' : 'public, max-age=300');
-          res.status(200).send(directBuf);
-          return;
-        } else {
-          cachedDirectPdfAllowed = false;
-        }
-      } else if (directRes && directRes.status === 401) {
-        cachedDirectPdfAllowed = false;
+    let accessible = false;
+    let isPrivate = false;
+    let mimeType = '';
+    let fileKind: 'image' | 'pdf' | 'unknown' = 'unknown';
+
+    const viewProbe = await fetchWithTimeout(directViewUrl, 'HEAD').catch(() => null);
+    if (viewProbe) {
+      const loc = (viewProbe.headers.get('location') || '').toLowerCase();
+      if (
+        viewProbe.status === 401 ||
+        viewProbe.status === 403 ||
+        loc.includes('accounts.google.com') ||
+        loc.includes('servicelogin')
+      ) {
+        isPrivate = true;
+      } else if (viewProbe.status === 404) {
+        res.json({
+          valid: true,
+          accessible: false,
+          isPrivate: true,
+          mimeType: '',
+          fileKind: 'unknown',
+          fileId,
+          thumbnailUrl,
+          previewUrl,
+          directViewUrl,
+          warning:
+            'File was not found or is restricted. Confirm the link is valid and shared as "Anyone with the link – Viewer".',
+        });
+        return;
       }
     }
 
-    // Stream via server-signed Cloudinary Download API (works even when account PDF/ZIP CDN delivery is restricted)
-    for (const rType of candidateTypes) {
-      const signedDownloadUrl = buildCloudinaryPrivateDownloadUrl({
-        cloudName: cfg.cloudName,
-        apiKey: cfg.apiKey,
-        apiSecret: cfg.apiSecret,
-        publicId,
-        resourceType: rType,
-        format: 'pdf',
-        attachment: isDownload,
-        expiresInSeconds: 300,
+    const thumbProbe = await fetchWithTimeout(thumbProbeUrl, 'GET').catch(() => null);
+    if (thumbProbe) {
+      const loc = (thumbProbe.headers.get('location') || '').toLowerCase();
+      const ct = (thumbProbe.headers.get('content-type') || '').toLowerCase();
+      if (
+        thumbProbe.status === 401 ||
+        thumbProbe.status === 403 ||
+        loc.includes('accounts.google.com') ||
+        loc.includes('servicelogin')
+      ) {
+        isPrivate = true;
+      } else if (thumbProbe.status >= 200 && thumbProbe.status < 300 && ct.startsWith('image/')) {
+        accessible = true;
+        isPrivate = false;
+        mimeType = ct.split(';')[0];
+        fileKind = 'image';
+      } else if (thumbProbe.status === 302 && loc.includes('googleusercontent.com')) {
+        accessible = true;
+        isPrivate = false;
+        fileKind = 'image';
+      }
+    }
+
+    const dlProbe = await fetchWithTimeout(downloadProbeUrl, 'HEAD').catch(() => null);
+    if (dlProbe) {
+      const ct = (dlProbe.headers.get('content-type') || '').toLowerCase();
+      const disp = (dlProbe.headers.get('content-disposition') || '').toLowerCase();
+      const loc = (dlProbe.headers.get('location') || '').toLowerCase();
+      if (ct.includes('application/pdf') || disp.includes('.pdf')) {
+        fileKind = 'pdf';
+        mimeType = 'application/pdf';
+        accessible = true;
+        isPrivate = false;
+      } else if (loc.includes('accounts.google.com') || loc.includes('servicelogin')) {
+        if (!accessible) isPrivate = true;
+      } else if (ct.startsWith('image/') && !mimeType) {
+        fileKind = 'image';
+        mimeType = ct.split(';')[0];
+        accessible = true;
+        isPrivate = false;
+      }
+    }
+
+    if (isPrivate && !accessible) {
+      res.json({
+        valid: true,
+        accessible: false,
+        isPrivate: true,
+        mimeType: '',
+        fileKind: 'unknown',
+        fileId,
+        thumbnailUrl,
+        previewUrl,
+        directViewUrl,
+        warning:
+          'This Google Drive file appears private or restricted. In Google Drive, click Share → General access → "Anyone with the link" → "Viewer", then check again.',
       });
-
-      const upstream = await fetch(signedDownloadUrl, { method: 'GET' }).catch(() => null);
-      if (upstream && upstream.ok) {
-        const pdfBuf = Buffer.from(await upstream.arrayBuffer());
-        if (pdfBuf.length > 0) {
-          res.setHeader('Content-Type', 'application/pdf');
-          res.setHeader(
-            'Content-Disposition',
-            `${isDownload ? 'attachment' : 'inline'}; filename="${safeFileName}"`
-          );
-          res.setHeader('Content-Length', String(pdfBuf.length));
-          res.setHeader('X-Content-Type-Options', 'nosniff');
-          res.setHeader('Cache-Control', isAdminReq ? 'private, max-age=120' : 'public, max-age=300');
-          res.status(200).send(pdfBuf);
-          return;
-        }
-      }
+      return;
     }
 
-    res.status(404).json({ error: 'PDF document could not be retrieved from Cloudinary.' });
-  } catch (err: any) {
-    res.status(500).json({
-      error: err?.message || 'Failed delivering PDF from Cloudinary.',
+    res.json({
+      valid: true,
+      accessible,
+      isPrivate: false,
+      mimeType,
+      fileKind,
+      fileId,
+      thumbnailUrl,
+      previewUrl,
+      directViewUrl,
+      warning: accessible
+        ? undefined
+        : 'Could not confirm public preview yet. Verify sharing is set to "Anyone with the link – Viewer".',
+    });
+  } catch {
+    res.json({
+      valid: true,
+      accessible: false,
+      isPrivate: false,
+      mimeType: '',
+      fileKind: 'unknown',
+      fileId,
+      thumbnailUrl,
+      previewUrl,
+      directViewUrl,
+      warning:
+        'Network check timed out while verifying Google Drive link. Confirm sharing is set to "Anyone with the link – Viewer".',
     });
   }
 });
-
-/**
- * GET /api/public/cloudinary/pdf/view
- * Renders an embedded HTML document viewer for Cloudinary PDFs.
- * Eliminates the Chromium nested-iframe / sandbox PDF plugin blocking error by rendering
- * PDF pages into responsive HTML5 canvas elements via PDF.js, with toolbar controls,
- * page navigation, zoom, and fallback links.
- */
-app.get('/api/public/cloudinary/pdf/view', (req, res) => {
-  const cfg = getCloudinaryConfig();
-  if (!cfg.configured) {
-    res.status(503).send(`
-      <!DOCTYPE html>
-      <html><head><title>Cloudinary Unavailable</title><style>body{background:#09090b;color:#f4f4f5;font-family:sans-serif;padding:30px;text-align:center;}</style></head>
-      <body><h3>Cloudinary Storage Not Configured</h3><p>Server credentials are required to preview this document.</p></body></html>
-    `);
-    return;
-  }
-
-  let publicId = typeof req.query.publicId === 'string' ? req.query.publicId.trim() : '';
-  const preferredRt: 'image' | 'raw' | 'video' =
-    req.query.rt === 'raw' || req.query.rt === 'video' ? req.query.rt : 'image';
-
-  if (!publicId && typeof req.query.url === 'string' && req.query.url.trim()) {
-    const parsed = parseCloudinaryAssetFromUrl(req.query.url, cfg.cloudName);
-    if (parsed) {
-      publicId = parsed.publicId;
-    }
-  }
-
-  if (!publicId || !/^portfolio-media\/[a-zA-Z0-9/_-]+$/.test(publicId)) {
-    res.status(400).send(`
-      <!DOCTYPE html>
-      <html><head><title>Invalid Document</title><style>body{background:#09090b;color:#f4f4f5;font-family:sans-serif;padding:30px;text-align:center;}</style></head>
-      <body><h3>Invalid Document Identifier</h3><p>A valid Cloudinary portfolio-media document is required.</p></body></html>
-    `);
-    return;
-  }
-
-  const isAdminReq = Boolean(getAdminSession(extractAdminToken(req, true)));
-  const isAuthorized = checkIsCloudinaryPdfAuthorized(publicId, isAdminReq);
-
-  if (!isAuthorized) {
-    res.status(403).send(`
-      <!DOCTYPE html>
-      <html><head><title>Access Forbidden</title><style>body{background:#09090b;color:#f4f4f5;font-family:sans-serif;padding:30px;text-align:center;}</style></head>
-      <body><h3>Document Not Published</h3><p>This PDF document is currently unpublished or restricted.</p></body></html>
-    `);
-    return;
-  }
-
-  const safeFileName = sanitizePdfFilename(req.query.filename);
-  const tokenParam = extractAdminToken(req, true);
-  const authQuery = tokenParam ? `&token=${encodeURIComponent(tokenParam)}` : '';
-  const pdfStreamUrl = `/api/public/cloudinary/pdf?publicId=${encodeURIComponent(publicId)}&rt=${preferredRt}&filename=${encodeURIComponent(safeFileName)}${authQuery}`;
-  const pdfDownloadUrl = `/api/public/cloudinary/pdf?publicId=${encodeURIComponent(publicId)}&rt=${preferredRt}&filename=${encodeURIComponent(safeFileName)}&download=1${authQuery}`;
-
-  res.setHeader('Content-Type', 'text/html; charset=utf-8');
-  res.setHeader('Cache-Control', isAdminReq ? 'private, max-age=120' : 'public, max-age=300');
-  res.send(`<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=2.0">
-  <title>${safeFileName.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</title>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-  <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    html, body {
-      width: 100%;
-      height: 100%;
-      background-color: #0b0b0e;
-      color: #e4e4e7;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-      overflow: hidden;
-      display: flex;
-      flex-direction: column;
-    }
-    header.toolbar {
-      flex-shrink: 0;
-      height: 44px;
-      background: #141418;
-      border-bottom: 1px solid #27272a;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 0 12px;
-      gap: 10px;
-      font-size: 13px;
-      z-index: 10;
-    }
-    .toolbar-left, .toolbar-center, .toolbar-right {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-    .doc-title {
-      font-weight: 600;
-      color: #f4f4f5;
-      max-width: 200px;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-    }
-    .doc-badge {
-      font-size: 10px;
-      font-weight: 700;
-      color: #f87171;
-      background: rgba(239, 68, 68, 0.15);
-      border: 1px solid rgba(239, 68, 68, 0.3);
-      padding: 1px 6px;
-      border-radius: 4px;
-      text-transform: uppercase;
-      letter-spacing: 0.5px;
-    }
-    .btn {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 5px;
-      height: 28px;
-      padding: 0 10px;
-      border-radius: 6px;
-      border: 1px solid #3f3f46;
-      background: #1f1f23;
-      color: #d4d4d8;
-      font-size: 12px;
-      font-weight: 500;
-      cursor: pointer;
-      text-decoration: none;
-      transition: all 0.15s ease;
-      white-space: nowrap;
-    }
-    .btn:hover:not(:disabled) {
-      background: #27272a;
-      border-color: #52525b;
-      color: #fff;
-    }
-    .btn:disabled {
-      opacity: 0.4;
-      cursor: not-allowed;
-    }
-    .btn-primary {
-      background: linear-gradient(135deg, #2563eb, #3b82f6);
-      border-color: #3b82f6;
-      color: #fff;
-    }
-    .btn-primary:hover {
-      background: linear-gradient(135deg, #1d4ed8, #2563eb);
-      color: #fff;
-    }
-    .page-nav {
-      font-variant-numeric: tabular-nums;
-      color: #a1a1aa;
-      font-size: 12px;
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-    }
-    .zoom-level {
-      font-variant-numeric: tabular-nums;
-      color: #a1a1aa;
-      font-size: 12px;
-      min-width: 42px;
-      text-align: center;
-    }
-    #viewer-container {
-      flex: 1;
-      overflow-y: auto;
-      overflow-x: auto;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      padding: 18px 12px 30px;
-      gap: 16px;
-      background: #09090b;
-      position: relative;
-    }
-    .pdf-page-wrapper {
-      position: relative;
-      box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.6), 0 8px 10px -6px rgba(0, 0, 0, 0.4);
-      background: #ffffff;
-      border-radius: 4px;
-      overflow: hidden;
-      line-height: 0;
-      transition: width 0.1s ease, height 0.1s ease;
-    }
-    .pdf-page-canvas {
-      display: block;
-      width: 100%;
-      height: 100%;
-    }
-    #loading-state, #error-state {
-      position: absolute;
-      inset: 0;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      gap: 12px;
-      padding: 24px;
-      text-align: center;
-      background: #0b0b0e;
-    }
-    .spinner {
-      width: 32px;
-      height: 32px;
-      border: 3px solid rgba(96, 165, 250, 0.2);
-      border-top-color: #60a5fa;
-      border-radius: 50%;
-      animation: spin 0.8s linear infinite;
-    }
-    @keyframes spin {
-      to { transform: rotate(360deg); }
-    }
-    @media (max-width: 640px) {
-      .doc-title { max-width: 110px; }
-      .hide-mobile { display: none !important; }
-    }
-  </style>
-</head>
-<body>
-  <header class="toolbar">
-    <div class="toolbar-left">
-      <span class="doc-badge">PDF</span>
-      <span class="doc-title" title="${safeFileName.replace(/"/g, '&quot;')}">${safeFileName.replace(/</g, '&lt;')}</span>
-    </div>
-
-    <div class="toolbar-center">
-      <button id="prev-page-btn" class="btn" title="Previous Page" disabled>&larr;</button>
-      <span class="page-nav">
-        Page <span id="current-page-num">1</span> of <span id="total-pages-num">-</span>
-      </span>
-      <button id="next-page-btn" class="btn" title="Next Page" disabled>&rarr;</button>
-
-      <div style="width: 1px; height: 18px; background: #27272a; margin: 0 4px;" class="hide-mobile"></div>
-
-      <button id="zoom-out-btn" class="btn hide-mobile" title="Zoom Out">&minus;</button>
-      <span id="zoom-text" class="zoom-level hide-mobile">100%</span>
-      <button id="zoom-in-btn" class="btn hide-mobile" title="Zoom In">&plus;</button>
-      <button id="fit-width-btn" class="btn hide-mobile" title="Fit to Container Width">Fit</button>
-    </div>
-
-    <div class="toolbar-right">
-      <a href="${pdfStreamUrl}" target="_blank" rel="noopener noreferrer" class="btn" title="Open genuine PDF in fresh browser tab">
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path><polyline points="15 3 21 3 21 9"></polyline><line x1="10" y1="14" x2="21" y2="3"></line></svg>
-        <span class="hide-mobile">Open in Tab</span>
-      </a>
-      <a href="${pdfDownloadUrl}" download="${safeFileName.replace(/"/g, '&quot;')}" class="btn btn-primary" title="Download Resume PDF">
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
-        <span>Download</span>
-      </a>
-    </div>
-  </header>
-
-  <div id="viewer-container">
-    <div id="loading-state">
-      <div class="spinner"></div>
-      <div style="font-size: 13px; color: #a1a1aa;">Rendering Resume PDF...</div>
-    </div>
-
-    <div id="error-state" style="display: none;">
-      <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#f87171" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="9" y1="15" x2="15" y2="15"></line></svg>
-      <div style="font-weight: 600; font-size: 14px; color: #f4f4f5;" id="error-title">PDF Preview Fallback</div>
-      <div style="font-size: 12px; color: #a1a1aa; max-width: 320px; line-height: 1.5;" id="error-desc">
-        The document is available directly. Use the buttons below to open or download.
-      </div>
-      <div style="display: flex; gap: 8px; margin-top: 8px;">
-        <a href="${pdfStreamUrl}" target="_blank" class="btn btn-primary">Open PDF in New Tab</a>
-        <a href="${pdfDownloadUrl}" class="btn">Download PDF</a>
-      </div>
-    </div>
-
-    <div id="pages-container" style="display: flex; flex-direction: column; align-items: center; gap: 16px; width: 100%;"></div>
-  </div>
-
-  <script>
-    (function() {
-      const pdfUrl = ${JSON.stringify(pdfStreamUrl)};
-      const container = document.getElementById('viewer-container');
-      const pagesContainer = document.getElementById('pages-container');
-      const loadingState = document.getElementById('loading-state');
-      const errorState = document.getElementById('error-state');
-      const currentPageNum = document.getElementById('current-page-num');
-      const totalPagesNum = document.getElementById('total-pages-num');
-      const prevBtn = document.getElementById('prev-page-btn');
-      const nextBtn = document.getElementById('next-page-btn');
-      const zoomInBtn = document.getElementById('zoom-in-btn');
-      const zoomOutBtn = document.getElementById('zoom-out-btn');
-      const fitWidthBtn = document.getElementById('fit-width-btn');
-      const zoomText = document.getElementById('zoom-text');
-
-      let pdfDoc = null;
-      let totalPages = 0;
-      let activePage = 1;
-      let currentScale = 1.0;
-      let baseViewportWidth = 612; // Standard Letter width
-
-      function showError(title, desc) {
-        loadingState.style.display = 'none';
-        errorState.style.display = 'flex';
-        if (title) document.getElementById('error-title').textContent = title;
-        if (desc) document.getElementById('error-desc').textContent = desc;
-      }
-
-      function updateControls() {
-        currentPageNum.textContent = String(activePage);
-        totalPagesNum.textContent = String(totalPages || '-');
-        prevBtn.disabled = activePage <= 1;
-        nextBtn.disabled = activePage >= totalPages;
-        zoomText.textContent = Math.round(currentScale * 100) + '%';
-      }
-
-      function calculateFitScale(pageViewport) {
-        const availableWidth = Math.max(280, container.clientWidth - 48);
-        return Math.min(2.0, Math.max(0.6, availableWidth / pageViewport.width));
-      }
-
-      async function renderPage(pageNum, scale) {
-        if (!pdfDoc) return;
-        const page = await pdfDoc.getPage(pageNum);
-        const unscaledViewport = page.getViewport({ scale: 1.0 });
-        baseViewportWidth = unscaledViewport.width;
-
-        const effectiveScale = scale || currentScale;
-        const viewport = page.getViewport({ scale: effectiveScale });
-        const pixelRatio = window.devicePixelRatio || 1;
-
-        let pageWrapper = document.getElementById('page-wrap-' + pageNum);
-        let canvas = null;
-
-        if (!pageWrapper) {
-          pageWrapper = document.createElement('div');
-          pageWrapper.id = 'page-wrap-' + pageNum;
-          pageWrapper.className = 'pdf-page-wrapper';
-          canvas = document.createElement('canvas');
-          canvas.className = 'pdf-page-canvas';
-          pageWrapper.appendChild(canvas);
-          pagesContainer.appendChild(pageWrapper);
-        } else {
-          canvas = pageWrapper.querySelector('canvas');
-        }
-
-        pageWrapper.style.width = Math.floor(viewport.width) + 'px';
-        pageWrapper.style.height = Math.floor(viewport.height) + 'px';
-
-        canvas.width = Math.floor(viewport.width * pixelRatio);
-        canvas.height = Math.floor(viewport.height * pixelRatio);
-
-        const ctx = canvas.getContext('2d');
-        ctx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
-
-        await page.render({
-          canvasContext: ctx,
-          viewport: viewport
-        }).promise;
-      }
-
-      async function renderAllPages() {
-        if (!pdfDoc) return;
-        for (let i = 1; i <= totalPages; i++) {
-          await renderPage(i, currentScale);
-        }
-        updateControls();
-      }
-
-      // Check for PDF.js library availability
-      if (typeof window.pdfjsLib === 'undefined') {
-        showError('PDF Renderer Loading Failed', 'Could not initialize PDF renderer. You can view or download the PDF directly.');
-        return;
-      }
-
-      window.pdfjsLib.GlobalWorkerOptions.workerSrc =
-        'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
-
-      // Load PDF via stream
-      fetch(pdfUrl, { credentials: 'include' })
-        .then(function(res) {
-          if (!res.ok) {
-            throw new Error('Server returned HTTP ' + res.status + ' while retrieving PDF.');
-          }
-          return res.arrayBuffer();
-        })
-        .then(function(arrayBuffer) {
-          return window.pdfjsLib.getDocument({ data: arrayBuffer }).promise;
-        })
-        .then(async function(doc) {
-          pdfDoc = doc;
-          totalPages = doc.numPages;
-          totalPagesNum.textContent = String(totalPages);
-
-          // Get first page to compute initial responsive scale
-          const page1 = await doc.getPage(1);
-          const vp = page1.getViewport({ scale: 1.0 });
-          currentScale = calculateFitScale(vp);
-
-          await renderAllPages();
-          loadingState.style.display = 'none';
-
-          // Intersection observer for tracking active visible page
-          if ('IntersectionObserver' in window) {
-            const observer = new IntersectionObserver(function(entries) {
-              entries.forEach(function(entry) {
-                if (entry.isIntersecting) {
-                  const idMatch = entry.target.id.match(/page-wrap-(\\d+)/);
-                  if (idMatch) {
-                    activePage = parseInt(idMatch[1], 10);
-                    updateControls();
-                  }
-                }
-              });
-            }, { root: container, threshold: 0.5 });
-
-            for (let i = 1; i <= totalPages; i++) {
-              const el = document.getElementById('page-wrap-' + i);
-              if (el) observer.observe(el);
-            }
-          }
-        })
-        .catch(function(err) {
-          console.error('PDF view render error:', err);
-          showError('Unable to Render PDF Preview', err.message || 'The PDF document could not be previewed.');
-        });
-
-      prevBtn.addEventListener('click', function() {
-        if (activePage > 1) {
-          activePage--;
-          const target = document.getElementById('page-wrap-' + activePage);
-          if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
-          updateControls();
-        }
-      });
-
-      nextBtn.addEventListener('click', function() {
-        if (activePage < totalPages) {
-          activePage++;
-          const target = document.getElementById('page-wrap-' + activePage);
-          if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
-          updateControls();
-        }
-      });
-
-      zoomInBtn.addEventListener('click', function() {
-        currentScale = Math.min(2.5, currentScale + 0.15);
-        renderAllPages();
-      });
-
-      zoomOutBtn.addEventListener('click', function() {
-        currentScale = Math.max(0.5, currentScale - 0.15);
-        renderAllPages();
-      });
-
-      fitWidthBtn.addEventListener('click', function() {
-        if (baseViewportWidth > 0) {
-          currentScale = calculateFitScale({ width: baseViewportWidth });
-          renderAllPages();
-        }
-      });
-
-      // Handle window resize debounce
-      let resizeTimer = null;
-      window.addEventListener('resize', function() {
-        clearTimeout(resizeTimer);
-        resizeTimer = setTimeout(function() {
-          if (pdfDoc && baseViewportWidth > 0) {
-            currentScale = calculateFitScale({ width: baseViewportWidth });
-            renderAllPages();
-          }
-        }, 200);
-      });
-    })();
-  </script>
-</body>
-</html>`);
-});
-
 
 // Rate limiter for contact submissions, MAYU AI chat & analytics tracking
 const contactRateLimits = new Map<string, { count: number; first: number }>();
@@ -1412,7 +896,7 @@ app.post('/api/public/contact', async (req, res) => {
       }
     }
 
-    // Attempt real email delivery via Resend HTTP API (never simulates success)
+    // Attempt real email delivery via configured provider (Brevo preferred; Resend preserved)
     const emailResult = await sendContactNotificationEmail({
       id: newMsg.id,
       name: newMsg.name,
@@ -1423,6 +907,9 @@ app.post('/api/public/contact', async (req, res) => {
     });
 
     newMsg.emailDeliveryStatus = emailResult.status;
+    if (emailResult.provider) {
+      newMsg.emailProvider = emailResult.provider;
+    }
     if (emailResult.error) {
       newMsg.emailError = emailResult.error;
     }
@@ -1449,6 +936,7 @@ app.post('/api/public/contact', async (req, res) => {
       saved: true,
       emailSent: emailResult.status === 'sent',
       emailStatus: emailResult.status,
+      emailProvider: emailResult.provider || null,
       message: feedback,
       id: newMsg.id,
     });
@@ -1566,571 +1054,7 @@ app.get('/api/admin/stats', requireAdminAuth, (req, res) => {
 // Cloudinary Server-Side Signing & Management
 // ==========================================
 
-const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB
-
-const ALLOWED_MEDIA_CATEGORIES = new Set<MediaAssetRecord['category']>([
-  'Profile',
-  'Certificates',
-  'Projects',
-  'Events',
-  'Resume',
-  'Other',
-]);
-
-const ALLOWED_CLOUDINARY_MIME_TYPES = new Set([
-  'image/jpeg',
-  'image/jpg',
-  'image/png',
-  'image/webp',
-  'application/pdf',
-]);
-
-const ALLOWED_CLOUDINARY_EXTENSIONS = new Set([
-  '.jpg',
-  '.jpeg',
-  '.png',
-  '.webp',
-  '.pdf',
-]);
-
-function getCloudinaryConfig() {
-  const cloudName = (process.env.CLOUDINARY_CLOUD_NAME || '').trim();
-  const apiKey = (process.env.CLOUDINARY_API_KEY || '').trim();
-  const apiSecret = (process.env.CLOUDINARY_API_SECRET || '').trim();
-  const missing: string[] = [];
-  if (!cloudName) missing.push('CLOUDINARY_CLOUD_NAME');
-  if (!apiKey) missing.push('CLOUDINARY_API_KEY');
-  if (!apiSecret) missing.push('CLOUDINARY_API_SECRET');
-
-  return {
-    cloudName,
-    apiKey,
-    apiSecret,
-    configured: missing.length === 0,
-    missing,
-  };
-}
-
-function generateCloudinarySignature(
-  params: Record<string, string | number | boolean>,
-  apiSecret: string
-): string {
-  const toSign = Object.keys(params)
-    .filter((k) => params[k] !== undefined && params[k] !== null && params[k] !== '')
-    .sort()
-    .map((k) => `${k}=${params[k]}`)
-    .join('&');
-  return crypto.createHash('sha1').update(`${toSign}${apiSecret}`).digest('hex');
-}
-
-function sanitizePublicIdSegment(rawName: string): string {
-  const withoutExt = rawName.replace(/\.[a-z0-9]+$/i, '');
-  const cleaned = withoutExt
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9_-]+/g, '_')
-    .replace(/^_+|_+$/g, '');
-  return (cleaned || `asset_${Date.now()}`).slice(0, 100);
-}
-
-async function destroyCloudinaryAssetOnServer(
-  publicId: string,
-  preferredResourceType?: 'image' | 'raw' | 'video'
-): Promise<{ result: string; resourceType: 'image' | 'raw' | 'video' }> {
-  const cfg = getCloudinaryConfig();
-  if (!cfg.configured) {
-    throw new Error(
-      `Cloudinary is not configured on the server. Missing environment secret(s): ${cfg.missing.join(', ')}.`
-    );
-  }
-
-  const candidateTypes: Array<'image' | 'raw' | 'video'> = preferredResourceType
-    ? [preferredResourceType]
-    : ['image', 'raw'];
-
-  let lastResult = 'not found';
-  let usedType: 'image' | 'raw' | 'video' = candidateTypes[0];
-
-  for (const rType of candidateTypes) {
-    usedType = rType;
-    const timestamp = Math.floor(Date.now() / 1000);
-    const signature = generateCloudinarySignature(
-      {
-        invalidate: 'true',
-        public_id: publicId,
-        timestamp,
-      },
-      cfg.apiSecret
-    );
-
-    const body = new URLSearchParams({
-      public_id: publicId,
-      timestamp: String(timestamp),
-      api_key: cfg.apiKey,
-      signature,
-      invalidate: 'true',
-    });
-
-    const destroyEndpoint = `https://api.cloudinary.com/v1_1/${encodeURIComponent(
-      cfg.cloudName
-    )}/${rType}/destroy`;
-
-    const response = await fetch(destroyEndpoint, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/x-www-form-urlencoded',
-      },
-      body: body.toString(),
-    });
-
-    const data: any = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      const errMsg = data?.error?.message || `Cloudinary destroy HTTP ${response.status}`;
-      throw new Error(errMsg);
-    }
-    if (data?.error?.message) {
-      throw new Error(data.error.message);
-    }
-
-    lastResult = String(data?.result || 'ok');
-    if (lastResult === 'ok') {
-      return { result: 'ok', resourceType: rType };
-    }
-  }
-
-  return { result: lastResult, resourceType: usedType };
-}
-
-/**
- * GET /api/admin/cloudinary/status
- * Checks whether server-side Cloudinary environment secrets are configured.
- * Never exposes apiKey or apiSecret.
- */
-app.get('/api/admin/cloudinary/status', requireAdminAuth, (req, res) => {
-  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
-  const cfg = getCloudinaryConfig();
-  res.json({
-    configured: cfg.configured,
-    cloudName: cfg.configured ? cfg.cloudName : null,
-    missing: cfg.missing,
-    maxFileSizeBytes: MAX_UPLOAD_BYTES,
-    allowedExtensions: ['JPG', 'JPEG', 'PNG', 'WEBP', 'PDF'],
-  });
-});
-
-/**
- * POST /api/admin/cloudinary/sign
- * Validates file type, extension, size, and category, then returns a short-lived SHA-1 signature
- * for direct signed upload to Cloudinary. Never exposes CLOUDINARY_API_SECRET.
- */
-app.post('/api/admin/cloudinary/sign', requireAdminAuth, (req, res) => {
-  const {
-    fileName,
-    mimeType,
-    sizeBytes,
-    category = 'Other',
-    acceptKind = 'both',
-    replacePublicId,
-  } = req.body || {};
-
-  // 1. Validate file name & extension
-  if (typeof fileName !== 'string' || !fileName.trim()) {
-    res.status(400).json({ error: 'fileName is required.' });
-    return;
-  }
-
-  const lowerName = fileName.trim().toLowerCase();
-  const extMatch = lowerName.match(/\.[a-z0-9]+$/);
-  const ext = extMatch ? extMatch[0] : '';
-  const cleanMime = typeof mimeType === 'string' ? mimeType.trim().toLowerCase() : '';
-
-  const validMime = ALLOWED_CLOUDINARY_MIME_TYPES.has(cleanMime);
-  const validExt = ALLOWED_CLOUDINARY_EXTENSIONS.has(ext);
-  if (!validMime && !validExt) {
-    res.status(400).json({
-      error: 'Unsupported file type. Allowed formats: JPG, JPEG, PNG, WEBP, and PDF.',
-    });
-    return;
-  }
-
-  const isPdf = cleanMime === 'application/pdf' || ext === '.pdf';
-  const isImage = !isPdf;
-
-  if (acceptKind === 'image' && !isImage) {
-    res.status(400).json({
-      error: 'Only image files (JPG, JPEG, PNG, WEBP) are allowed for this field.',
-    });
-    return;
-  }
-
-  if (acceptKind === 'pdf' && !isPdf) {
-    res.status(400).json({
-      error: 'Only PDF documents (.pdf) are allowed for this field.',
-    });
-    return;
-  }
-
-  // 2. Validate file size (must be > 0 and <= 10 MB)
-  const numericSize = Number(sizeBytes);
-  if (!Number.isFinite(numericSize) || numericSize <= 0) {
-    res.status(400).json({ error: 'Selected file is empty (0 bytes) or has invalid size.' });
-    return;
-  }
-  if (numericSize > MAX_UPLOAD_BYTES) {
-    res.status(400).json({
-      error: 'File size exceeds the 10 MB maximum upload limit.',
-    });
-    return;
-  }
-
-  // 3. Validate category
-  const resolvedCategory: MediaAssetRecord['category'] = ALLOWED_MEDIA_CATEGORIES.has(category)
-    ? category
-    : 'Other';
-
-  // 4. Verify Cloudinary credentials in server environment secrets
-  const cfg = getCloudinaryConfig();
-  if (!cfg.configured) {
-    res.status(503).json({
-      configured: false,
-      missing: cfg.missing,
-      error: `Cloudinary secrets are not configured in server environment. Please add ${cfg.missing.join(
-        ', '
-      )} in Secrets.`,
-    });
-    return;
-  }
-
-  // 5. Build target public_id (either in-place replacement or fresh timestamped public_id)
-  let targetPublicId: string;
-  if (
-    typeof replacePublicId === 'string' &&
-    replacePublicId.trim().startsWith('portfolio-media/') &&
-    /^[a-zA-Z0-9/_-]+$/.test(replacePublicId.trim())
-  ) {
-    targetPublicId = replacePublicId.trim();
-  } else {
-    const safeSegment = sanitizePublicIdSegment(fileName);
-    const rand = crypto.randomBytes(3).toString('hex');
-    targetPublicId = `portfolio-media/${resolvedCategory.toLowerCase()}/${Date.now()}_${safeSegment}_${rand}`;
-  }
-
-  const timestamp = Math.floor(Date.now() / 1000);
-  const signedParams: Record<string, string | number> = {
-    access_mode: 'public',
-    invalidate: 'true',
-    overwrite: 'true',
-    public_id: targetPublicId,
-    timestamp,
-  };
-
-  const signature = generateCloudinarySignature(signedParams, cfg.apiSecret);
-
-  res.json({
-    configured: true,
-    cloudName: cfg.cloudName,
-    apiKey: cfg.apiKey,
-    timestamp,
-    signature,
-    publicId: targetPublicId,
-    accessMode: 'public',
-    overwrite: 'true',
-    invalidate: 'true',
-    uploadUrl: `https://api.cloudinary.com/v1_1/${encodeURIComponent(cfg.cloudName)}/auto/upload`,
-  });
-});
-
-function buildCloudinarySignedDeliveryUrl(params: {
-  cloudName: string;
-  apiSecret: string;
-  publicId: string;
-  resourceType?: 'image' | 'raw' | 'video';
-  version?: string | number;
-  format?: string;
-  transformation?: string;
-  algorithm?: 'sha1' | 'sha256';
-}): string {
-  const rType = params.resourceType || 'image';
-  const cleanExt = params.format ? params.format.replace(/^\./, '').toLowerCase() : '';
-  const suffix = cleanExt ? `.${cleanExt}` : '';
-  const transPart = params.transformation ? `${params.transformation}/` : '';
-  const pathWithoutVersion = `${transPart}${params.publicId}${suffix}`;
-  const hashAlgo = params.algorithm || 'sha1';
-  const rawDigest = crypto
-    .createHash(hashAlgo)
-    .update(`${pathWithoutVersion}${params.apiSecret}`)
-    .digest('base64');
-  const urlSafeSig = rawDigest.substring(0, 8).replace(/\+/g, '-').replace(/\//g, '_');
-  const versionSegment = params.version ? `v${String(params.version).replace(/^v/i, '')}/` : '';
-  return `https://res.cloudinary.com/${encodeURIComponent(
-    params.cloudName
-  )}/${rType}/upload/s--${urlSafeSig}--/${versionSegment}${pathWithoutVersion}`;
-}
-
-function buildCloudinaryPrivateDownloadUrl(params: {
-  cloudName: string;
-  apiKey: string;
-  apiSecret: string;
-  publicId: string;
-  resourceType?: 'image' | 'raw' | 'video';
-  format?: string;
-  attachment?: boolean;
-  expiresInSeconds?: number;
-}): string {
-  const resourceType = params.resourceType || 'image';
-  const timestamp = Math.floor(Date.now() / 1000);
-  const expiresAt = timestamp + (params.expiresInSeconds || 3600);
-  const cleanFormat = (params.format || 'pdf').replace(/^\./, '').toLowerCase();
-  const signPayload: Record<string, string | number> = {
-    ...(params.attachment ? { attachment: 'true' } : {}),
-    expires_at: expiresAt,
-    format: cleanFormat,
-    public_id: params.publicId,
-    timestamp,
-    type: 'upload',
-  };
-  const signature = generateCloudinarySignature(signPayload, params.apiSecret);
-  const qs = new URLSearchParams({
-    ...(params.attachment ? { attachment: 'true' } : {}),
-    api_key: params.apiKey,
-    expires_at: String(expiresAt),
-    format: cleanFormat,
-    public_id: params.publicId,
-    signature,
-    timestamp: String(timestamp),
-    type: 'upload',
-  });
-  return `https://api.cloudinary.com/v1_1/${encodeURIComponent(
-    params.cloudName
-  )}/${resourceType}/download?${qs.toString()}`;
-}
-
-/**
- * POST /api/admin/cloudinary/verify-pdf
- * Verifies an uploaded Cloudinary PDF resource via Admin API and checks live public CDN delivery.
- */
-app.post('/api/admin/cloudinary/verify-pdf', requireAdminAuth, async (req, res) => {
-  const { publicId, resourceType = 'image', version, secureUrl, fileName } = req.body || {};
-
-  if (
-    typeof publicId !== 'string' ||
-    !publicId.trim() ||
-    !/^[a-zA-Z0-9/_-]+$/.test(publicId.trim())
-  ) {
-    res.status(400).json({ error: 'Valid Cloudinary publicId is required.' });
-    return;
-  }
-
-  const cfg = getCloudinaryConfig();
-  if (!cfg.configured) {
-    res.status(503).json({
-      configured: false,
-      missing: cfg.missing,
-      error: `Cloudinary secrets are not configured (${cfg.missing.join(', ')}).`,
-    });
-    return;
-  }
-
-  const cleanPublicId = publicId.trim();
-  const rType: 'image' | 'raw' | 'video' =
-    resourceType === 'raw' || resourceType === 'video' ? resourceType : 'image';
-  const safeFileName = sanitizePdfFilename(fileName);
-
-  try {
-    // 1. Verify resource exists in Cloudinary via authenticated Admin API
-    const basicAuth = Buffer.from(`${cfg.apiKey}:${cfg.apiSecret}`).toString('base64');
-    const adminResourceUrl = `https://api.cloudinary.com/v1_1/${encodeURIComponent(
-      cfg.cloudName
-    )}/resources/${rType}/upload/${encodeURIComponent(cleanPublicId)}`;
-
-    const adminRes = await fetch(adminResourceUrl, {
-      headers: { Authorization: `Basic ${basicAuth}` },
-    });
-    const adminJson: any = await adminRes.json().catch(() => ({}));
-
-    if (!adminRes.ok) {
-      res.status(400).json({
-        verified: false,
-        error:
-          adminJson?.error?.message ||
-          `Cloudinary resource verification failed (HTTP ${adminRes.status}).`,
-      });
-      return;
-    }
-
-    // Ensure access_mode is 'public' via Admin API if not already public
-    let currentAccessMode = adminJson.access_mode || 'public';
-    if (currentAccessMode !== 'public') {
-      const updateBody = new URLSearchParams({ access_mode: 'public' });
-      const updateRes = await fetch(adminResourceUrl, {
-        method: 'POST',
-        headers: {
-          Authorization: `Basic ${basicAuth}`,
-          'Content-Type': 'application/x-www-form-urlencoded',
-        },
-        body: updateBody.toString(),
-      });
-      const updateJson: any = await updateRes.json().catch(() => ({}));
-      if (updateRes.ok && updateJson.access_mode) {
-        currentAccessMode = updateJson.access_mode;
-      }
-    }
-
-    const effectiveVersion = adminJson.version || version;
-    const directPdfUrl =
-      (typeof secureUrl === 'string' && secureUrl.trim()) ||
-      String(adminJson.secure_url || '');
-
-    // 2. Test direct public CDN delivery of the PDF URL
-    let directHttpStatus = 0;
-    let directError: string | null = null;
-    let directContentType = '';
-    if (directPdfUrl) {
-      const directCheck = await fetch(directPdfUrl, { method: 'GET' }).catch(() => null);
-      if (directCheck) {
-        directHttpStatus = directCheck.status;
-        directError = directCheck.headers.get('x-cld-error');
-        directContentType = (directCheck.headers.get('content-type') || '').toLowerCase();
-      }
-    }
-
-    const directPdfDelivery = directHttpStatus === 200 && directContentType.includes('application/pdf');
-    cachedDirectPdfAllowed = directPdfDelivery;
-
-    // 3. Test signed CDN URL (sha1 & sha256) if direct failed
-    let signedCdnUrl: string | null = null;
-    let signedCdnStatus = 0;
-    if (!directPdfDelivery) {
-      for (const algo of ['sha1', 'sha256'] as const) {
-        const candidate = buildCloudinarySignedDeliveryUrl({
-          cloudName: cfg.cloudName,
-          apiSecret: cfg.apiSecret,
-          publicId: cleanPublicId,
-          resourceType: rType,
-          version: effectiveVersion,
-          format: adminJson.format || (rType === 'raw' ? '' : 'pdf'),
-          algorithm: algo,
-        });
-        const check = await fetch(candidate, { method: 'GET' }).catch(() => null);
-        if (check && check.status === 200) {
-          signedCdnUrl = candidate;
-          signedCdnStatus = 200;
-          break;
-        }
-        if (check) signedCdnStatus = check.status;
-      }
-    }
-
-    // 4. Test authenticated Cloudinary Download API delivery
-    const downloadApiUrl = buildCloudinaryPrivateDownloadUrl({
-      cloudName: cfg.cloudName,
-      apiKey: cfg.apiKey,
-      apiSecret: cfg.apiSecret,
-      publicId: cleanPublicId,
-      resourceType: rType,
-      format: adminJson.format || 'pdf',
-    });
-    const downloadCheck = await fetch(downloadApiUrl, { method: 'GET' }).catch(() => null);
-    const downloadApiStatus = downloadCheck ? downloadCheck.status : 0;
-    const downloadApiAvailable = downloadApiStatus === 200;
-
-    const directDownloadVariant =
-      directPdfUrl.includes('/upload/') && !directPdfUrl.includes('/raw/upload/')
-        ? directPdfUrl.replace('/upload/', '/upload/fl_attachment/')
-        : directPdfUrl;
-
-    const bridgeViewUrl = buildCloudinaryPublicPdfBridgeUrl({
-      publicId: cleanPublicId,
-      resourceType: rType,
-      fileName: safeFileName,
-      download: false,
-    });
-
-    const bridgeDownloadUrl = buildCloudinaryPublicPdfBridgeUrl({
-      publicId: cleanPublicId,
-      resourceType: rType,
-      fileName: safeFileName,
-      download: true,
-    });
-
-    const publicViewUrl = directPdfDelivery
-      ? directPdfUrl
-      : signedCdnUrl || (downloadApiAvailable ? bridgeViewUrl : directPdfUrl);
-
-    const publicDownloadUrl = directPdfDelivery
-      ? directDownloadVariant
-      : downloadApiAvailable
-      ? bridgeDownloadUrl
-      : directDownloadVariant;
-
-    res.json({
-      verified: directPdfDelivery || signedCdnStatus === 200 || downloadApiAvailable,
-      publicId: cleanPublicId,
-      resourceType: rType,
-      accessMode: currentAccessMode,
-      bytes: adminJson.bytes,
-      pages: adminJson.pages,
-      secureUrl: directPdfUrl,
-      cloudinaryUrl: directPdfUrl,
-      publicViewUrl,
-      publicDownloadUrl,
-      directPdfDelivery,
-      directHttpStatus,
-      directError,
-      signedCdnUrl,
-      signedCdnStatus,
-      downloadApiAvailable,
-      downloadApiStatus,
-      accountPdfRestrictionActive: directHttpStatus === 401,
-    });
-  } catch (err: any) {
-    res.status(500).json({
-      verified: false,
-      error: err?.message || 'Failed verifying Cloudinary PDF resource.',
-    });
-  }
-});
-
-/**
- * POST /api/admin/cloudinary/destroy
- * Securely destroys a Cloudinary asset by public_id using server-side SHA-1 signature.
- */
-app.post('/api/admin/cloudinary/destroy', requireAdminAuth, async (req, res) => {
-  const { publicId, resourceType } = req.body || {};
-
-  if (
-    typeof publicId !== 'string' ||
-    !publicId.trim() ||
-    publicId.length > 500 ||
-    !/^[a-zA-Z0-9/_-]+$/.test(publicId.trim())
-  ) {
-    res.status(400).json({ error: 'Valid Cloudinary publicId is required.' });
-    return;
-  }
-
-  const cleanPublicId = publicId.trim();
-  const validResourceType =
-    resourceType === 'image' || resourceType === 'raw' || resourceType === 'video'
-      ? resourceType
-      : undefined;
-
-  try {
-    const outcome = await destroyCloudinaryAssetOnServer(cleanPublicId, validResourceType);
-
-    // Also remove any matching media_assets metadata record from Firestore & store
-    await deleteMediaByPublicIdInStore(cleanPublicId);
-
-    res.json({
-      success: true,
-      publicId: cleanPublicId,
-      result: outcome.result,
-    });
-  } catch (err: any) {
-    const msg = err?.message || 'Failed to delete asset from Cloudinary.';
-    const status = msg.includes('Missing environment secret') ? 503 : 500;
-    res.status(status).json({ error: msg });
-  }
-});
+// Cloudinary integration completely removed — portfolio media uses public Google Drive sharing links only.
 
 /**
  * Projects CRUD (Protected)
@@ -2159,13 +1083,8 @@ app.post('/api/admin/projects', requireAdminAuth, async (req, res) => {
       description: item.description || '',
       cardDescription: item.cardDescription ?? existing?.cardDescription,
       image: nextImage,
-      publicId: item.publicId || (keepExistingMedia ? existing?.publicId : undefined),
-      cloudinaryResourceType:
-        item.cloudinaryResourceType ||
-        (item.publicId ? 'image' : keepExistingMedia ? existing?.cloudinaryResourceType : undefined),
       storagePath:
         item.storagePath ||
-        item.publicId ||
         (keepExistingMedia ? existing?.storagePath : undefined),
       category: item.category || 'web',
       tech: Array.isArray(item.tech) ? item.tech : [],
@@ -2255,29 +1174,8 @@ app.post('/api/admin/certificates', requireAdminAuth, async (req, res) => {
         : keepExistingMedia && existingCert?.thumbnailUrl
         ? { thumbnailUrl: existingCert.thumbnailUrl }
         : {}),
-      cloudinaryUrl:
-        item.cloudinaryUrl ||
-        (nextLink.includes('cloudinary.com')
-          ? nextLink
-          : keepExistingMedia
-          ? existingCert?.cloudinaryUrl
-          : undefined),
-      publicId: item.publicId || (keepExistingMedia ? existingCert?.publicId : undefined),
-      cloudinaryResourceType:
-        item.cloudinaryResourceType ||
-        (item.publicId
-          ? 'image'
-          : keepExistingMedia
-          ? existingCert?.cloudinaryResourceType
-          : undefined),
-      ...(typeof item.directPdfDelivery === 'boolean'
-        ? { directPdfDelivery: item.directPdfDelivery }
-        : keepExistingMedia && typeof existingCert?.directPdfDelivery === 'boolean'
-        ? { directPdfDelivery: existingCert.directPdfDelivery }
-        : {}),
       storagePath:
         item.storagePath ||
-        item.publicId ||
         (keepExistingMedia ? existingCert?.storagePath : undefined),
       github: item.github ?? '',
       presentation: item.presentation ?? '',
@@ -2812,17 +1710,9 @@ app.post('/api/admin/resume', requireAdminAuth, async (req, res) => {
     if (urlChanged && !Array.isArray(item.history)) {
       const alreadySaved = nextHistory.some((h) => h.resumePdfUrl === prev.resumePdfUrl);
       if (!alreadySaved) {
-        const source: ResumeHistoryEntry['source'] =
-          prev.publicId ||
-          prev.cloudinaryUrl?.includes('cloudinary.com') ||
-          prev.resumePdfUrl.includes('cloudinary.com') ||
-          prev.resumePdfUrl.includes('/api/public/cloudinary/pdf')
-            ? 'cloudinary'
-            : prev.storagePath
-            ? 'firebase'
-            : prev.resumePdfUrl.includes('drive.google.com')
-            ? 'drive'
-            : 'url';
+        const source: ResumeHistoryEntry['source'] = prev.resumePdfUrl.includes('drive.google.com')
+          ? 'drive'
+          : 'url';
         nextHistory = [
           {
             id: `res_hist_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
@@ -2831,21 +1721,11 @@ app.post('/api/admin/resume', requireAdminAuth, async (req, res) => {
               (source === 'drive' ? 'Previous Resume (Google Drive)' : 'Previous Resume PDF'),
             resumePdfUrl: prev.resumePdfUrl,
             downloadUrl: prev.downloadUrl || prev.resumePdfUrl,
-            ...(prev.cloudinaryUrl ? { cloudinaryUrl: prev.cloudinaryUrl } : {}),
-            ...(prev.publicId ? { publicId: prev.publicId } : {}),
-            ...(prev.cloudinaryResourceType
-              ? { cloudinaryResourceType: prev.cloudinaryResourceType }
-              : {}),
-            ...(typeof prev.directPdfDelivery === 'boolean'
-              ? { directPdfDelivery: prev.directPdfDelivery }
-              : {}),
-            ...(prev.storagePath ? { storagePath: prev.storagePath } : {}),
-            ...(typeof prev.sizeBytes === 'number' ? { sizeBytes: prev.sizeBytes } : {}),
             source,
             savedAt: prev.updatedAt || new Date().toISOString(),
           },
           ...nextHistory,
-        ].slice(0, 25);
+        ].slice(0, 20);
       }
     }
 
@@ -2853,29 +1733,6 @@ app.post('/api/admin/resume', requireAdminAuth, async (req, res) => {
       ...prev,
       ...item,
       id: 'main',
-      cloudinaryUrl:
-        item.cloudinaryUrl ||
-        (item.resumePdfUrl?.includes('cloudinary.com')
-          ? item.resumePdfUrl
-          : urlChanged
-          ? undefined
-          : prev.cloudinaryUrl),
-      publicId:
-        item.publicId ||
-        item.storagePath ||
-        (urlChanged ? undefined : prev.publicId),
-      cloudinaryResourceType:
-        item.cloudinaryResourceType ||
-        (item.publicId ? 'image' : urlChanged ? undefined : prev.cloudinaryResourceType),
-      ...(typeof item.directPdfDelivery === 'boolean'
-        ? { directPdfDelivery: item.directPdfDelivery }
-        : typeof prev.directPdfDelivery === 'boolean'
-        ? { directPdfDelivery: prev.directPdfDelivery }
-        : {}),
-      storagePath:
-        item.storagePath ||
-        item.publicId ||
-        (urlChanged ? undefined : prev.storagePath),
       history: nextHistory,
       updatedAt: new Date().toISOString(),
     };
@@ -2888,203 +1745,7 @@ app.post('/api/admin/resume', requireAdminAuth, async (req, res) => {
   }
 });
 
-/**
- * Media Assets Metadata CRUD (Protected)
- */
-app.get('/api/admin/media', requireAdminAuth, (req, res) => {
-  const store = loadStore();
-  const list = [...(store.mediaAssets || [])].sort(
-    (a, b) => new Date(b.updatedAt || b.createdAt).getTime() - new Date(a.updatedAt || a.createdAt).getTime()
-  );
-  res.json(list);
-});
-
-app.post('/api/admin/media', requireAdminAuth, async (req, res) => {
-  try {
-    const item = req.body as Partial<MediaAssetRecord>;
-    const resolvedId = String(item.id || '').trim();
-    const resolvedPublicId = String(item.publicId || item.storagePath || '').trim();
-    const resolvedDownloadUrl = String(item.downloadUrl || '').trim();
-    const resolvedMime = String(item.mimeType || '').trim().toLowerCase();
-    const resolvedSize = Number(item.sizeBytes);
-
-    const isValidMediaUrl = (u: string): boolean =>
-      u.length > 0 &&
-      u.length <= 2000 &&
-      (/^https?:\/\/.+/i.test(u) || u.startsWith('/api/public/cloudinary/pdf?'));
-
-    if (
-      !resolvedId ||
-      !/^[a-zA-Z0-9_-]{1,120}$/.test(resolvedId) ||
-      !resolvedDownloadUrl ||
-      !isValidMediaUrl(resolvedDownloadUrl) ||
-      !resolvedPublicId ||
-      resolvedPublicId.length > 500 ||
-      !/^[a-zA-Z0-9/._-]+$/.test(resolvedPublicId)
-    ) {
-      res.status(400).json({ error: 'Valid id, downloadUrl, and publicId are required.' });
-      return;
-    }
-
-    if (!ALLOWED_CLOUDINARY_MIME_TYPES.has(resolvedMime)) {
-      res.status(400).json({
-        error: 'Unsupported media mimeType. Allowed types: JPG, JPEG, PNG, WEBP, and PDF.',
-      });
-      return;
-    }
-
-    if (!Number.isFinite(resolvedSize) || resolvedSize <= 0 || resolvedSize > MAX_UPLOAD_BYTES) {
-      res.status(400).json({
-        error: 'Media file size must be between 1 byte and 10 MB.',
-      });
-      return;
-    }
-
-    const store = loadStore();
-    const list = store.mediaAssets || [];
-    const idx = list.findIndex((m) => m.id === resolvedId);
-    const nowIso = new Date().toISOString();
-
-    const resolvedCategory: MediaAssetRecord['category'] =
-      item.category && ALLOWED_MEDIA_CATEGORIES.has(item.category) ? item.category : 'Other';
-
-    const record: MediaAssetRecord = {
-      id: resolvedId,
-      name: String(item.name || 'Untitled Asset').slice(0, 250),
-      category: resolvedCategory,
-      downloadUrl: resolvedDownloadUrl,
-      ...(typeof item.cloudinaryUrl === 'string' && /^https?:\/\/.+/i.test(item.cloudinaryUrl.trim())
-        ? { cloudinaryUrl: item.cloudinaryUrl.trim().slice(0, 2000) }
-        : {}),
-      publicId: resolvedPublicId,
-      cloudinaryResourceType:
-        item.cloudinaryResourceType === 'image' ||
-        item.cloudinaryResourceType === 'raw' ||
-        item.cloudinaryResourceType === 'video'
-          ? item.cloudinaryResourceType
-          : 'image',
-      ...(typeof item.directPdfDelivery === 'boolean'
-        ? { directPdfDelivery: item.directPdfDelivery }
-        : {}),
-      ...(item.format ? { format: String(item.format).slice(0, 32) } : {}),
-      ...(item.storagePath ? { storagePath: String(item.storagePath).slice(0, 500) } : {}),
-      mimeType: resolvedMime.slice(0, 120),
-      sizeBytes: resolvedSize,
-      status: item.status === 'published' ? 'published' : 'draft',
-      ...(item.linkedEntityType ? { linkedEntityType: String(item.linkedEntityType).slice(0, 60) } : {}),
-      ...(item.linkedEntityId ? { linkedEntityId: String(item.linkedEntityId).slice(0, 120) } : {}),
-      ...(item.uploadedBy ? { uploadedBy: String(item.uploadedBy).slice(0, 200) } : {}),
-      createdAt: item.createdAt || (idx >= 0 ? list[idx].createdAt : nowIso),
-      updatedAt: item.updatedAt || nowIso,
-    };
-
-    await persistCollectionItem('media_assets', resolvedId, record);
-
-    if (idx >= 0) {
-      list[idx] = record;
-    } else {
-      list.unshift(record);
-    }
-
-    store.mediaAssets = list;
-    saveStore(store);
-    res.json({ success: true, asset: record });
-  } catch (err: any) {
-    console.error('[Media] Save error:', err);
-    res.status(500).json({ error: err?.message || 'Failed to persist media asset.' });
-  }
-});
-
-app.patch('/api/admin/media/:id', requireAdminAuth, async (req, res) => {
-  try {
-    const id = String(req.params.id);
-    const patch = (req.body || {}) as Partial<MediaAssetRecord>;
-    const store = loadStore();
-    const list = store.mediaAssets || [];
-    const idx = list.findIndex((m) => m.id === id);
-    if (idx < 0) {
-      res.status(404).json({ error: 'Media asset not found.' });
-      return;
-    }
-
-    const current = list[idx];
-    const updated: MediaAssetRecord = {
-      ...current,
-      ...(typeof patch.name === 'string' && patch.name.trim()
-        ? { name: patch.name.trim().slice(0, 250) }
-        : {}),
-      ...(patch.category && ALLOWED_MEDIA_CATEGORIES.has(patch.category)
-        ? { category: patch.category }
-        : {}),
-      ...(patch.status === 'published' || patch.status === 'draft'
-        ? { status: patch.status }
-        : {}),
-      ...(typeof patch.linkedEntityType === 'string'
-        ? { linkedEntityType: patch.linkedEntityType.slice(0, 60) }
-        : {}),
-      ...(typeof patch.linkedEntityId === 'string'
-        ? { linkedEntityId: patch.linkedEntityId.slice(0, 120) }
-        : {}),
-      updatedAt: new Date().toISOString(),
-    };
-
-    await persistCollectionItem('media_assets', id, updated);
-
-    list[idx] = updated;
-    store.mediaAssets = list;
-    saveStore(store);
-    res.json({ success: true, asset: updated });
-  } catch (err: any) {
-    console.error('[Media] Patch error:', err);
-    res.status(500).json({ error: err?.message || 'Failed to update media asset.' });
-  }
-});
-
-app.delete('/api/admin/media/:id', requireAdminAuth, async (req, res) => {
-  try {
-    const id = String(req.params.id);
-    const store = loadStore();
-    const list = store.mediaAssets || [];
-    const target = list.find((m) => m.id === id);
-
-    if (!target) {
-      res.status(404).json({ error: 'Media asset not found.' });
-      return;
-    }
-
-    // Destroy on Cloudinary if asset has a Cloudinary publicId and wasn't already destroyed in this call chain
-    if (
-      req.query.cloudDestroyed !== 'true' &&
-      target.publicId &&
-      (target.downloadUrl?.includes('cloudinary.com') ||
-        target.downloadUrl?.includes('/api/public/cloudinary/pdf') ||
-        target.cloudinaryUrl?.includes('cloudinary.com'))
-    ) {
-      const cfg = getCloudinaryConfig();
-      if (cfg.configured) {
-        try {
-          await destroyCloudinaryAssetOnServer(
-            target.publicId,
-            target.cloudinaryResourceType
-          );
-        } catch (err: any) {
-          res.status(500).json({
-            error: err?.message || 'Failed to delete asset binary from Cloudinary.',
-          });
-          return;
-        }
-      }
-    }
-
-    await removeCollectionItem('media_assets', id);
-    store.mediaAssets = list.filter((m) => m.id !== id);
-    saveStore(store);
-    res.json({ success: true, id });
-  } catch (err: any) {
-    console.error('[Media] Delete error:', err);
-    res.status(500).json({ error: err?.message || 'Failed to delete media asset.' });
-  }
-});
+// Device media upload endpoints removed — use public Google Drive sharing links only.
 
 /**
  * Backup Export (Protected)
@@ -3245,6 +1906,71 @@ app.patch('/api/admin/messages/:id/read', requireAdminAuth, async (req, res) => 
   } catch (err: any) {
     console.error('[Messages] Update error:', err);
     res.status(500).json({ error: err?.message || 'Failed to update message status.' });
+  }
+});
+
+app.get('/api/admin/messages/email-status', requireAdminAuth, (_req, res) => {
+  const cfg = getContactEmailConfig();
+  const maskedTo = cfg.toEmail
+    ? cfg.toEmail.replace(/(^[^@]{2})[^@]*(@.*$)/, '$1***$2')
+    : null;
+  res.json({
+    configured: cfg.configured,
+    activeProvider: cfg.activeProvider,
+    requestedProvider: cfg.requestedProvider,
+    brevoConfigured: cfg.brevoConfigured,
+    resendConfigured: cfg.resendConfigured,
+    resendUsesRestrictedOnboardingSender: cfg.resendUsesRestrictedOnboardingSender,
+    missing: cfg.missing,
+    fromConfigured: Boolean(cfg.brevoSenderEmail || (process.env.CONTACT_FROM_EMAIL && !cfg.resendUsesRestrictedOnboardingSender)),
+    toEmailMasked: maskedTo,
+    note: cfg.note || null,
+  });
+});
+
+app.post('/api/admin/messages/:id/retry-email', requireAdminAuth, async (req, res) => {
+  try {
+    const id = String(req.params.id);
+    const store = loadStore();
+    if (!store.messages) store.messages = [];
+    const idx = store.messages.findIndex((m) => m.id === id);
+    if (idx < 0) {
+      res.status(404).json({ error: 'Message not found.' });
+      return;
+    }
+
+    const msg = store.messages[idx];
+    const emailResult = await sendContactNotificationEmail({
+      id: msg.id,
+      name: msg.name,
+      email: msg.email,
+      subject: msg.subject,
+      message: msg.message,
+      timestamp: msg.timestamp,
+    });
+
+    const updatedMsg: ContactMessage = {
+      ...msg,
+      emailDeliveryStatus: emailResult.status,
+      emailProvider: emailResult.provider || msg.emailProvider,
+      emailError: emailResult.error || undefined,
+    };
+
+    await persistCollectionItem('messages', id, updatedMsg);
+    store.messages[idx] = updatedMsg;
+    saveStore(store);
+
+    res.json({
+      success: true,
+      emailSent: emailResult.status === 'sent',
+      emailStatus: emailResult.status,
+      emailProvider: emailResult.provider || null,
+      emailError: emailResult.error || null,
+      message: sanitizeAdminMessage(updatedMsg),
+    });
+  } catch (err: any) {
+    console.error('[Messages] Retry email error:', err);
+    res.status(500).json({ error: err?.message || 'Failed to retry email delivery.' });
   }
 });
 
@@ -3462,13 +2188,10 @@ app.post('/api/admin/analytics/reset', requireAdminAuth, async (req, res) => {
  */
 app.get('/api/admin/storage-status', requireAdminAuth, (req, res) => {
   const storageStatus = getStorageStatus();
-  const cfg = getCloudinaryConfig();
   res.json({
     ...storageStatus,
     authConfigured: isAuthConfigured(),
-    cloudinaryConfigured: cfg.configured,
-    cloudinaryCloudName: cfg.configured ? cfg.cloudName : null,
-    cloudinaryMissing: cfg.missing,
+    mediaStorage: 'google-drive-links',
   });
 });
 
@@ -3477,13 +2200,12 @@ app.get('/api/admin/storage-status', requireAdminAuth, (req, res) => {
  */
 app.get('/api/health', (req, res) => {
   const storageStatus = getStorageStatus();
-  const cfg = getCloudinaryConfig();
   res.json({
     status: 'ok',
     time: new Date().toISOString(),
     persistenceMode: storageStatus.mode,
     authConfigured: isAuthConfigured(),
-    cloudinaryConfigured: cfg.configured,
+    mediaStorage: 'google-drive-links',
   });
 });
 

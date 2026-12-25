@@ -1,8 +1,16 @@
 import React, { useState, useEffect } from 'react';
-import { getProfile, saveProfile, ProfileData } from '../../services/portfolioService';
-import { GoogleDrivePickerModal } from '../../components/admin/GoogleDrivePickerModal';
-import { DeviceMediaUploader } from '../../components/admin/DeviceMediaUploader';
-import { publishMediaAssetByPublicId } from '../../services/mediaStorageService';
+import {
+  getProfile,
+  saveProfile,
+  isFirestoreCloudConnected,
+  ProfileData,
+} from '../../services/portfolioService';
+import {
+  checkGoogleDriveAccessibility,
+  getGoogleDriveImageUrl,
+  getGoogleDriveUrlValidation,
+  DriveAccessibilityCheck,
+} from '../../utils/drive';
 
 export const AdminProfile: React.FC = () => {
   const [profile, setProfile] = useState<ProfileData | null>(null);
@@ -11,7 +19,8 @@ export const AdminProfile: React.FC = () => {
   const [saveSuccess, setSaveSuccess] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [imgPreviewError, setImgPreviewError] = useState<boolean>(false);
-  const [isDrivePickerOpen, setIsDrivePickerOpen] = useState<boolean>(false);
+  const [checkingDrive, setCheckingDrive] = useState<boolean>(false);
+  const [driveCheck, setDriveCheck] = useState<DriveAccessibilityCheck | null>(null);
 
   useEffect(() => {
     const load = async () => {
@@ -49,30 +58,65 @@ export const AdminProfile: React.FC = () => {
     setProfile({ ...profile, aboutParagraphs: updated });
   };
 
-  const persistProfileChanges = async (nextProfile: ProfileData, successMsg: string) => {
+  const handleCheckDriveAccess = async () => {
+    const rawUrl = profile?.profileImageUrl?.trim() || '';
+    if (!rawUrl) return;
+    setCheckingDrive(true);
+    setSaveError(null);
     try {
-      setIsSaving(true);
-      setSaveSuccess(null);
-      setSaveError(null);
-      const saved = await saveProfile(nextProfile);
-      setProfile(saved);
-      const activePubId = saved.profileImagePublicId || saved.profileImageStoragePath;
-      if (saved.status === 'published' && activePubId) {
-        await publishMediaAssetByPublicId(activePubId);
+      const token = sessionStorage.getItem('admin_session_token');
+      const result = await checkGoogleDriveAccessibility(
+        rawUrl,
+        token ? `Bearer ${token}` : undefined
+      );
+      setDriveCheck(result);
+      if (result.accessible) {
+        setImgPreviewError(false);
       }
-      setSaveSuccess(successMsg);
-      setTimeout(() => setSaveSuccess(null), 4000);
     } catch (err: any) {
-      setSaveError(`Failed to save profile: ${err.message}`);
+      setSaveError(err?.message || 'Could not verify Google Drive link.');
     } finally {
-      setIsSaving(false);
+      setCheckingDrive(false);
     }
   };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!profile) return;
-    await persistProfileChanges(profile, 'Profile updated and saved successfully.');
+
+    const rawImg = profile.profileImageUrl?.trim() || '';
+    if (rawImg) {
+      const v = getGoogleDriveUrlValidation(rawImg);
+      if (!v.valid) {
+        setSaveError(v.reason || 'Please enter a valid Google Drive sharing link or image URL.');
+        return;
+      }
+    }
+
+    try {
+      setIsSaving(true);
+      setSaveSuccess(null);
+      setSaveError(null);
+      const saved = await saveProfile({
+        ...profile,
+        profileImageUrl: rawImg,
+        profileImagePublicId: undefined,
+        profileImageResourceType: undefined,
+        profileImageStoragePath: undefined,
+      });
+      setProfile(saved);
+      const cloudSaved = isFirestoreCloudConnected();
+      setSaveSuccess(
+        cloudSaved
+          ? 'About Me profile saved to Cloud Firestore and updated live.'
+          : 'Profile saved in local preview mode. Connect Google Cloud Sync above to persist across redeploys.'
+      );
+      setTimeout(() => setSaveSuccess(null), 5000);
+    } catch (err: any) {
+      setSaveError(`Failed to save profile: ${err.message}`);
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   if (loading || !profile) {
@@ -84,19 +128,25 @@ export const AdminProfile: React.FC = () => {
     );
   }
 
+  const urlValidation = getGoogleDriveUrlValidation(profile.profileImageUrl || '');
+  const previewSrc = profile.profileImageUrl?.trim()
+    ? getGoogleDriveImageUrl(profile.profileImageUrl.trim(), 400)
+    : '';
+
   return (
     <div style={{ maxWidth: '900px', margin: '0 auto' }}>
       <div style={{ marginBottom: '24px' }}>
         <h1 style={{ fontSize: '1.75rem', fontWeight: 700, margin: '0 0 6px 0', color: '#fff' }}>
-          Profile &amp; Biography Management
+          About Me &amp; Profile
         </h1>
         <p style={{ margin: 0, color: '#a1a1aa', fontSize: '0.9rem' }}>
-          Manage your personal introduction, biography paragraphs, photo, and public credentials.
+          Manage your name, tagline, biography paragraphs, and Google Drive profile photo.
         </p>
       </div>
 
       {saveSuccess && (
         <div
+          role="status"
           style={{
             padding: '14px 18px',
             backgroundColor: 'rgba(16, 185, 129, 0.15)',
@@ -157,7 +207,7 @@ export const AdminProfile: React.FC = () => {
       )}
 
       <form onSubmit={handleSave} style={{ display: 'flex', flexDirection: 'column', gap: '22px' }}>
-        {/* Name and Tagline */}
+        {/* Name, Tagline & Google Drive Photo */}
         <div
           style={{
             backgroundColor: '#121214',
@@ -173,7 +223,7 @@ export const AdminProfile: React.FC = () => {
             Basic Information
           </h2>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '16px' }}>
             <div>
               <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 500, color: '#d4d4d8', marginBottom: '6px' }}>
                 Full Name
@@ -190,6 +240,7 @@ export const AdminProfile: React.FC = () => {
                   borderRadius: '8px',
                   color: '#fff',
                   outline: 'none',
+                  boxSizing: 'border-box',
                 }}
               />
             </div>
@@ -211,86 +262,22 @@ export const AdminProfile: React.FC = () => {
                   borderRadius: '8px',
                   color: '#fff',
                   outline: 'none',
+                  boxSizing: 'border-box',
                 }}
               />
             </div>
           </div>
 
-          {/* Direct Device Upload for Profile Picture */}
-          <DeviceMediaUploader
-            category="Profile"
-            acceptKind="image"
-            currentUrl={profile.profileImageUrl}
-            currentPublicId={profile.profileImagePublicId || profile.profileImageStoragePath}
-            currentResourceType={profile.profileImageResourceType}
-            defaultPublishImmediately={true}
-            label="Upload Profile Picture from Laptop / Phone"
-            helperText="Uploads persistently to Cloudinary. Your existing Google Drive profile image link stays active unless replaced."
-            onUploaded={async (asset) => {
-              setImgPreviewError(false);
-              const nextProfile: ProfileData = {
-                ...profile,
-                profileImageUrl: asset.downloadUrl,
-                profileImagePublicId: asset.publicId,
-                profileImageResourceType: asset.cloudinaryResourceType,
-                profileImageStoragePath: asset.publicId,
-              };
-              setProfile(nextProfile);
-              await persistProfileChanges(
-                nextProfile,
-                'Profile picture uploaded and saved permanently.'
-              );
-            }}
-            onDeleted={async () => {
-              setImgPreviewError(false);
-              const nextProfile: ProfileData = {
-                ...profile,
-                profileImageUrl:
-                  'https://drive.google.com/thumbnail?id=1EUeICFZ7u0iSG1M5HDmMMpz19uExqvo-&sz=w2000',
-                profileImagePublicId: undefined,
-                profileImageResourceType: undefined,
-                profileImageStoragePath: undefined,
-              };
-              setProfile(nextProfile);
-              await persistProfileChanges(
-                nextProfile,
-                'Profile picture removed and changes saved.'
-              );
-            }}
-          />
-
-          {/* Profile Photo URL */}
+          {/* Google Drive Profile Photo URL */}
           <div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-              <label style={{ fontSize: '0.82rem', fontWeight: 500, color: '#d4d4d8' }}>
-                Profile Photo URL (Cloudinary / Google Drive)
-              </label>
-              <button
-                type="button"
-                onClick={() => setIsDrivePickerOpen(true)}
-                style={{
-                  padding: '4px 10px',
-                  backgroundColor: '#18181b',
-                  border: '1px solid #3f3f46',
-                  color: '#a1a1aa',
-                  borderRadius: '6px',
-                  fontSize: '0.75rem',
-                  fontWeight: 500,
-                  cursor: 'pointer',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '4px',
-                }}
-              >
-                <i className="fab fa-google-drive"></i>
-                <span>Legacy Drive Picker</span>
-              </button>
-            </div>
+            <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 500, color: '#d4d4d8', marginBottom: '6px' }}>
+              Profile Photo URL (Google Drive Sharing Link)
+            </label>
 
-            <div style={{ display: 'flex', gap: '14px', alignItems: 'center' }}>
-              {profile.profileImageUrl && !imgPreviewError ? (
+            <div style={{ display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap' }}>
+              {previewSrc && !imgPreviewError && !(driveCheck && driveCheck.isPrivate) ? (
                 <img
-                  src={profile.profileImageUrl}
+                  src={previewSrc}
                   alt="Profile Preview"
                   referrerPolicy="no-referrer"
                   style={{
@@ -329,20 +316,78 @@ export const AdminProfile: React.FC = () => {
                 value={profile.profileImageUrl}
                 onChange={(e) => {
                   setImgPreviewError(false);
+                  setDriveCheck(null);
                   setProfile({ ...profile, profileImageUrl: e.target.value });
                 }}
-                placeholder="https://res.cloudinary.com/... or https://drive.google.com/..."
+                placeholder="https://drive.google.com/file/d/FILE_ID/view?usp=sharing"
                 style={{
-                  flex: 1,
+                  flex: '1 1 240px',
                   padding: '10px 14px',
                   backgroundColor: '#18181b',
-                  border: '1px solid #3f3f46',
+                  border:
+                    profile.profileImageUrl?.trim() && !urlValidation.valid
+                      ? '1px solid #ef4444'
+                      : '1px solid #3f3f46',
                   borderRadius: '8px',
                   color: '#fff',
                   outline: 'none',
+                  boxSizing: 'border-box',
                 }}
               />
+
+              {urlValidation.isGoogleDrive && urlValidation.valid && (
+                <button
+                  type="button"
+                  onClick={handleCheckDriveAccess}
+                  disabled={checkingDrive}
+                  style={{
+                    padding: '10px 14px',
+                    borderRadius: '8px',
+                    border: '1px solid rgba(59, 130, 246, 0.45)',
+                    backgroundColor: 'rgba(37, 99, 235, 0.15)',
+                    color: '#93c5fd',
+                    fontSize: '0.8rem',
+                    fontWeight: 600,
+                    cursor: checkingDrive ? 'not-allowed' : 'pointer',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {checkingDrive ? 'Checking...' : 'Check Public Access'}
+                </button>
+              )}
             </div>
+
+            <div style={{ marginTop: '6px', fontSize: '0.74rem', color: '#a1a1aa' }}>
+              Set sharing on Google Drive to <strong style={{ color: '#e4e4e7' }}>Anyone with the link – Viewer</strong>.
+              {urlValidation.fileId && (
+                <span style={{ marginLeft: '8px', color: '#93c5fd', fontFamily: 'monospace' }}>
+                  ID: {urlValidation.fileId}
+                </span>
+              )}
+            </div>
+
+            {driveCheck && (
+              <div
+                style={{
+                  marginTop: '8px',
+                  padding: '10px 12px',
+                  borderRadius: '8px',
+                  fontSize: '0.78rem',
+                  backgroundColor: driveCheck.accessible
+                    ? 'rgba(16, 185, 129, 0.12)'
+                    : 'rgba(245, 158, 11, 0.12)',
+                  border: driveCheck.accessible
+                    ? '1px solid rgba(16, 185, 129, 0.35)'
+                    : '1px solid rgba(245, 158, 11, 0.4)',
+                  color: driveCheck.accessible ? '#6ee7b7' : '#fcd34d',
+                }}
+              >
+                {driveCheck.accessible
+                  ? `Public access verified (${driveCheck.fileKind.toUpperCase()}). Preview is ready.`
+                  : driveCheck.warning ||
+                    'This Google Drive file appears private or inaccessible. Set sharing to "Anyone with the link – Viewer".'}
+              </div>
+            )}
           </div>
         </div>
 
@@ -428,13 +473,15 @@ export const AdminProfile: React.FC = () => {
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: '12px',
           }}
         >
           <div>
             <div style={{ fontWeight: 600, color: '#fff', marginBottom: '4px' }}>Publishing Status</div>
             <div style={{ fontSize: '0.8rem', color: '#a1a1aa' }}>
               {profile.status === 'published'
-                ? 'Profile is currently Published and visible to the public.'
+                ? 'Profile is currently Published and visible to visitors.'
                 : 'Profile is saved as a Draft.'}
             </div>
           </div>
@@ -477,24 +524,6 @@ export const AdminProfile: React.FC = () => {
           </button>
         </div>
       </form>
-
-      {/* Legacy Google Drive Picker */}
-      <GoogleDrivePickerModal
-        isOpen={isDrivePickerOpen}
-        onClose={() => setIsDrivePickerOpen(false)}
-        filterMime="image"
-        title="Select Profile Photo from Google Drive"
-        onSelectFile={(file) => {
-          setImgPreviewError(false);
-          setProfile({
-            ...profile,
-            profileImageUrl: file.url,
-            profileImagePublicId: undefined,
-            profileImageResourceType: undefined,
-            profileImageStoragePath: undefined,
-          });
-        }}
-      />
     </div>
   );
 };

@@ -6,7 +6,7 @@
     "category": "Research Publication",
     "featured": true,
     "viewAchievement": true,
-    "driveLink": "/assets/aistudio/hbrp_publication_822305c3.pdf",
+    "driveLink": "",
     "github": "https://github.com/bharath2957s/Digital-Vision-Companion.git",
     "achievement": {
       "experience": "Successfully published my mini-project research paper, Digital Vision Companion, in Recent Trends in Computer Graphics and Multimedia Technology. The project explores an AI-powered assistive vision system integrating object detection, text reading and audio guidance to support visually impaired individuals. This achievement represents my practical project development and research experience.",
@@ -25,7 +25,7 @@
       "doi": "https://doi.org/10.5281/zenodo.24998721",
       "signedBy": "Poonam Barla, Publication Team"
     },
-    "thumbnailUrl": "/assets/aistudio/hbrp_publication_thumb.png"
+    "thumbnailUrl": ""
   },
   {
     "title": "PYTHON PROGRAMMING BY VEDA TECHNOLOGY",

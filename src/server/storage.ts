@@ -206,6 +206,7 @@ export interface ContactMessage {
   readAt?: string;
   notifiedAt?: string;
   emailDeliveryStatus?: 'sent' | 'not_configured' | 'failed';
+  emailProvider?: 'brevo' | 'resend';
   emailError?: string;
   ip?: string;
 }
@@ -259,7 +260,7 @@ const DEFAULT_PROFILE: ProfileData = {
   name: 'Mayur H R',
   tagline: '"Passionate about Learning & Growth"',
   aboutParagraphs: [
-    "I'm a Web Developer from Honnali, Davanagere, passionate about creating functional and user-friendly websites. I enjoy turning ideas into reality through clean code and intuitive designs.",
+    "I'm a Web Developer from Shimoga, passionate about creating functional and user-friendly websites. I enjoy turning ideas into reality through clean code and intuitive designs.",
     "My focus is on building responsive websites that deliver great user experiences. I pay attention to details and ensure my work meets both technical requirements and design standards.",
   ],
   profileImageUrl:
@@ -269,8 +270,8 @@ const DEFAULT_PROFILE: ProfileData = {
 
 const DEFAULT_RESUME: ResumeData = {
   id: 'main',
-  resumePdfUrl: '/assets/aistudio/Mayur_HR_resume_44a21ff2.pdf',
-  downloadUrl: '/assets/aistudio/Mayur_HR_resume_44a21ff2.pdf',
+  resumePdfUrl: '',
+  downloadUrl: '',
   fileName: 'Mayur_HR_resume.pdf',
   status: 'published',
 };
@@ -412,7 +413,7 @@ function normalizeStoreFields(parsed: any): { store: PortfolioStore; repaired: b
 }
 
 const LEGACY_RESUME_IDS = ['1P2JhppV_rbaSUr1n4SApDIlYIkR03dpH', '1mQIj4WNOSE7aTStKP8wON80vGggYgZeY'];
-const ATTACHED_RESUME_URL = '/assets/aistudio/Mayur_HR_resume_44a21ff2.pdf';
+const ATTACHED_RESUME_URL = '';
 const FEATURED_PROJECTS_MIGRATION_KEY = 'featured_projects_v1_2026_11';
 const ATTACHED_RESUME_MIGRATION_KEY = 'attached_resume_mayur_hr_v1_2026_11_15';
 const PUBLICATION_DVC_MIGRATION_KEY = 'hbrp_publication_dvc_v1_2026_12';
@@ -428,19 +429,14 @@ function buildDvcPublicationCertificate(order = 1): CertificateItem {
     category: 'Research Publication',
     featured: true,
     viewAchievement: true,
-    driveLink: '/assets/aistudio/hbrp_publication_822305c3.pdf',
-    thumbnailUrl: '/assets/aistudio/hbrp_publication_thumb.png',
+    driveLink: '',
+    thumbnailUrl: '',
     github: 'https://github.com/bharath2957s/Digital-Vision-Companion.git',
     links: [
       {
         id: 'dvc_link_doi',
         headline: 'Published Paper (DOI)',
         url: 'https://doi.org/10.5281/zenodo.24998721',
-      },
-      {
-        id: 'dvc_link_cert',
-        headline: 'Publication Certificate',
-        url: '/assets/aistudio/hbrp_publication_822305c3.pdf',
       },
       {
         id: 'dvc_link_github',
@@ -479,6 +475,8 @@ function applyContentMigrationsInMemory(
   appliedKeys: Set<string>
 ): {
   changedResume: boolean;
+  changedProfile: boolean;
+  changedSocialLinks: SocialLinkItem[];
   changedQualifications: QualificationItem[];
   changedProjects: ProjectItem[];
   changedCertificates: CertificateItem[];
@@ -486,66 +484,34 @@ function applyContentMigrationsInMemory(
 } {
   const nowIso = new Date().toISOString();
   let changedResume = false;
+  let changedProfile = false;
+  const changedSocialLinks: SocialLinkItem[] = [];
   const changedQualifications: QualificationItem[] = [];
   const changedProjects: ProjectItem[] = [];
   const changedCertificates: CertificateItem[] = [];
   const newlyAppliedKeys: string[] = [];
 
-  // 1. Update resume to the attached Mayur_HR_resume.pdf once (and replace any legacy Drive resume IDs)
+  // 1. Clean legacy local resume path migration (do not force local personal files)
+  if (!appliedKeys.has(ATTACHED_RESUME_MIGRATION_KEY)) {
+    appliedKeys.add(ATTACHED_RESUME_MIGRATION_KEY);
+    newlyAppliedKeys.push(ATTACHED_RESUME_MIGRATION_KEY);
+  }
   const rUrl = store.resume?.resumePdfUrl || '';
   const dUrl = store.resume?.downloadUrl || '';
-  const hasLegacyResumeUrl = LEGACY_RESUME_IDS.some((id) => rUrl.includes(id) || dUrl.includes(id));
-  if (hasLegacyResumeUrl || !appliedKeys.has(ATTACHED_RESUME_MIGRATION_KEY)) {
-    const existingHistory = Array.isArray(store.resume?.history)
-      ? [...store.resume.history]
-      : [];
-    if (
-      rUrl &&
-      rUrl !== ATTACHED_RESUME_URL &&
-      !LEGACY_RESUME_IDS.some((id) => rUrl.includes(id)) &&
-      !existingHistory.some((h) => h.resumePdfUrl === rUrl)
-    ) {
-      existingHistory.unshift({
-        id: `res_${Date.now()}`,
-        resumePdfUrl: rUrl,
-        downloadUrl: dUrl || rUrl,
-        ...(store.resume?.cloudinaryUrl ? { cloudinaryUrl: store.resume.cloudinaryUrl } : {}),
-        ...(store.resume?.publicId ? { publicId: store.resume.publicId } : {}),
-        ...(store.resume?.cloudinaryResourceType
-          ? { cloudinaryResourceType: store.resume.cloudinaryResourceType }
-          : {}),
-        fileName: store.resume?.fileName || 'Previous Resume.pdf',
-        source: store.resume?.cloudinaryUrl
-          ? 'cloudinary'
-          : rUrl.includes('drive.google.com')
-            ? 'drive'
-            : 'url',
-        savedAt: store.resume?.updatedAt || nowIso,
-      });
-    }
-
-    if (
-      store.resume?.resumePdfUrl !== ATTACHED_RESUME_URL ||
-      store.resume?.downloadUrl !== ATTACHED_RESUME_URL ||
-      store.resume?.cloudinaryUrl ||
-      store.resume?.fileName !== 'Mayur_HR_resume.pdf'
-    ) {
-      store.resume = {
-        id: 'main',
-        resumePdfUrl: ATTACHED_RESUME_URL,
-        downloadUrl: ATTACHED_RESUME_URL,
-        fileName: 'Mayur_HR_resume.pdf',
-        status: store.resume?.status || 'published',
-        updatedAt: nowIso,
-        ...(existingHistory.length > 0 ? { history: existingHistory.slice(0, 15) } : {}),
-      };
-      changedResume = true;
-    }
-
-    if (!appliedKeys.has(ATTACHED_RESUME_MIGRATION_KEY)) {
-      appliedKeys.add(ATTACHED_RESUME_MIGRATION_KEY);
-      newlyAppliedKeys.push(ATTACHED_RESUME_MIGRATION_KEY);
-    }
+  if (
+    rUrl.includes('/assets/aistudio/Mayur_HR_resume_44a21ff2.pdf') ||
+    dUrl.includes('/assets/aistudio/Mayur_HR_resume_44a21ff2.pdf')
+  ) {
+    store.resume = {
+      ...store.resume,
+      id: 'main',
+      resumePdfUrl: '',
+      downloadUrl: '',
+      fileName: store.resume?.fileName || 'Mayur_HR_resume.pdf',
+      status: store.resume?.status || 'published',
+      updatedAt: nowIso,
+    };
+    changedResume = true;
   }
 
   // 2. Update B.E. qualification degree & specialization if still using old values
@@ -651,21 +617,35 @@ function applyContentMigrationsInMemory(
     newlyAppliedKeys.push(PUBLICATION_DVC_MIGRATION_KEY);
   }
 
-  // Ensure existing local DVC publication PDF record has its rendered first-page thumbnail & default links
+  // Strip deleted local personal media paths from existing DVC publication record (keep metadata intact)
   const dvcCert = store.certificates.find((c) => c.id === DVC_PUBLICATION_CERT_ID);
   if (dvcCert) {
     let dvcChanged = false;
-    if (
-      dvcCert.driveLink === '/assets/aistudio/hbrp_publication_822305c3.pdf' &&
-      !dvcCert.thumbnailUrl
-    ) {
-      dvcCert.thumbnailUrl = '/assets/aistudio/hbrp_publication_thumb.png';
+    if ((dvcCert.driveLink || '').includes('/assets/aistudio/hbrp_publication_')) {
+      dvcCert.driveLink = '';
+      dvcChanged = true;
+    }
+    if ((dvcCert.thumbnailUrl || '').includes('/assets/aistudio/hbrp_publication_')) {
+      dvcCert.thumbnailUrl = '';
       dvcChanged = true;
     }
     if (!Array.isArray(dvcCert.links) || dvcCert.links.length === 0) {
       const defaults = buildDvcPublicationCertificate(dvcCert.order || 1).links || [];
       dvcCert.links = defaults;
       dvcChanged = true;
+    } else {
+      const filteredLinks = dvcCert.links.filter(
+        (lnk) =>
+          lnk.id !== 'dvc_link_cert' &&
+          !(
+            (lnk.url || '').trim() === (dvcCert.driveLink || '').trim() &&
+            /^(publication certificate|view certificate)$/i.test((lnk.headline || '').trim())
+          )
+      );
+      if (filteredLinks.length !== dvcCert.links.length) {
+        dvcCert.links = filteredLinks;
+        dvcChanged = true;
+      }
     }
     if (dvcChanged) {
       dvcCert.updatedAt = nowIso;
@@ -673,8 +653,36 @@ function applyContentMigrationsInMemory(
     }
   }
 
+  // 5. Update About Me location & social_location link from Honnali, Davanagere -> Shimoga (leave academic records untouched)
+  if (store.profile && Array.isArray(store.profile.aboutParagraphs)) {
+    let profileUpdated = false;
+    store.profile.aboutParagraphs = store.profile.aboutParagraphs.map((p) => {
+      if (typeof p === 'string' && /Honnali,\s*Davanagere/i.test(p)) {
+        profileUpdated = true;
+        return p.replace(/Honnali,\s*Davanagere/gi, 'Shimoga');
+      }
+      return p;
+    });
+    if (profileUpdated) {
+      store.profile.updatedAt = nowIso;
+      changedProfile = true;
+    }
+  }
+  const locLink = (store.socialLinks || []).find((l) => l.id === 'social_location');
+  if (
+    locLink &&
+    (/Honnali/i.test(locLink.title || '') || /Honnali/i.test(locLink.url || ''))
+  ) {
+    locLink.title = 'Shimoga, Karnataka, India';
+    locLink.url = 'https://www.google.com/maps/search/?api=1&query=Shimoga+Karnataka+India';
+    locLink.updatedAt = nowIso;
+    changedSocialLinks.push(locLink);
+  }
+
   if (
     changedResume ||
+    changedProfile ||
+    changedSocialLinks.length > 0 ||
     changedQualifications.length > 0 ||
     changedProjects.length > 0 ||
     changedCertificates.length > 0
@@ -684,6 +692,8 @@ function applyContentMigrationsInMemory(
 
   return {
     changedResume,
+    changedProfile,
+    changedSocialLinks,
     changedQualifications,
     changedProjects,
     changedCertificates,
@@ -709,6 +719,8 @@ function loadLocalStoreFile(): PortfolioStore {
         if (
           repaired ||
           migrated.changedResume ||
+          migrated.changedProfile ||
+          migrated.changedSocialLinks.length > 0 ||
           migrated.changedQualifications.length > 0 ||
           migrated.changedProjects.length > 0 ||
           migrated.changedCertificates.length > 0 ||
@@ -861,6 +873,8 @@ export async function initStorage(): Promise<PortfolioStore> {
 
       if (
         migrated.changedResume ||
+        migrated.changedProfile ||
+        migrated.changedSocialLinks.length > 0 ||
         migrated.changedQualifications.length > 0 ||
         migrated.changedProjects.length > 0 ||
         migrated.changedCertificates.length > 0 ||
@@ -872,6 +886,12 @@ export async function initStorage(): Promise<PortfolioStore> {
         > = [];
         if (migrated.changedResume) {
           ops.push({ type: 'set', collection: 'resume', id: 'main', data: store.resume });
+        }
+        if (migrated.changedProfile) {
+          ops.push({ type: 'set', collection: 'profile', id: 'main', data: store.profile });
+        }
+        for (const sl of migrated.changedSocialLinks) {
+          ops.push({ type: 'set', collection: 'socialLinks', id: sl.id, data: sl });
         }
         for (const q of migrated.changedQualifications) {
           ops.push({ type: 'set', collection: 'qualifications', id: q.id, data: q });

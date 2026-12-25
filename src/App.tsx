@@ -11,7 +11,6 @@ import { AdminProjects } from './pages/admin/AdminProjects';
 import { AdminCertificates } from './pages/admin/AdminCertificates';
 import { AdminProfile } from './pages/admin/AdminProfile';
 import { AdminResume } from './pages/admin/AdminResume';
-import { AdminMediaManager } from './pages/admin/AdminMediaManager';
 import { AdminQualifications } from './pages/admin/AdminQualifications';
 import { AdminSkills } from './pages/admin/AdminSkills';
 import { AdminConnect } from './pages/admin/AdminConnect';
@@ -58,7 +57,7 @@ export const App: React.FC = () => {
             <Route path="connect" element={<AdminConnect />} />
             <Route path="profile" element={<AdminProfile />} />
             <Route path="resume" element={<AdminResume />} />
-            <Route path="media" element={<AdminMediaManager />} />
+            <Route path="media" element={<Navigate to="/admin/certificates" replace />} />
             <Route path="experience" element={<AdminExperience />} />
             <Route path="settings" element={<AdminSettings />} />
             <Route path="account" element={<AdminAccountSettings />} />

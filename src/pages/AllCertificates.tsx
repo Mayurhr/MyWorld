@@ -15,6 +15,7 @@ import { AchievementDetailModal } from '../components/AchievementDetailModal';
 import { QuickImageOverlay } from '../components/QuickImageOverlay';
 import { DemoVideoModal } from '../components/DemoVideoModal';
 import { PdfModal } from '../components/PdfModal';
+import { startLiveFirestoreSync } from '../services/liveFirestoreSync';
 
 const getResponsiveItemsPerPage = (): number => {
   if (typeof window === 'undefined') return 9;
@@ -35,9 +36,10 @@ export const AllCertificates: React.FC = () => {
   const navigate = useNavigate();
   const { certificates, error } = useCertificates();
 
-  // Scroll to top upon landing on page
+  // Scroll to top upon landing on page & subscribe to live Firestore updates
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
+    return startLiveFirestoreSync();
   }, []);
 
   // Responsive pagination layout

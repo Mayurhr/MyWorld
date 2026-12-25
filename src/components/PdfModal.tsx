@@ -1,10 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { Certificate } from '../types';
-import { CertificateItem } from '../services/portfolioService';
 import {
+  getGoogleDriveDirectViewUrl,
   getGoogleDriveFileId,
-  getPublicCloudinaryStatus,
-  resolvePlayablePdfUrl,
+  getGoogleDrivePdfPreviewUrl,
+  isSafeHttpOrLocalUrl,
 } from '../utils/drive';
 
 interface PdfModalProps {
@@ -14,27 +14,15 @@ interface PdfModalProps {
 }
 
 export const PdfModal: React.FC<PdfModalProps> = ({ isOpen, onClose, certificate }) => {
-  const [directPdfAllowed, setDirectPdfAllowed] = useState<boolean | null>(null);
   const [zoom, setZoom] = useState<number>(1);
-  const [viewMode, setViewMode] = useState<'preview' | 'image'>('preview');
+  const [viewMode, setViewMode] = useState<'image' | 'preview'>('image');
 
   useEffect(() => {
     if (!isOpen) return;
 
     setZoom(1);
-    // If a crisp local first-page thumbnail image exists and there's no Drive file ID, allow switching between zoomable image & PDF viewer
-    setViewMode('preview');
-
+    setViewMode('image');
     document.body.classList.add('modal-open');
-    let active = true;
-    getPublicCloudinaryStatus()
-      .then((status) => {
-        if (!active) return;
-        if (typeof status.directPdfAllowed === 'boolean') {
-          setDirectPdfAllowed(status.directPdfAllowed);
-        }
-      })
-      .catch(() => {});
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
@@ -42,7 +30,6 @@ export const PdfModal: React.FC<PdfModalProps> = ({ isOpen, onClose, certificate
 
     window.addEventListener('keydown', handleKeyDown);
     return () => {
-      active = false;
       document.body.classList.remove('modal-open');
       window.removeEventListener('keydown', handleKeyDown);
     };
@@ -50,29 +37,16 @@ export const PdfModal: React.FC<PdfModalProps> = ({ isOpen, onClose, certificate
 
   if (!isOpen || !certificate) return null;
 
-  const certItem = certificate as CertificateItem;
-  const fileId = getGoogleDriveFileId(certificate.driveLink);
+  const hasValidLink = Boolean(certificate.driveLink && isSafeHttpOrLocalUrl(certificate.driveLink));
+  const fileId = hasValidLink ? getGoogleDriveFileId(certificate.driveLink) : '';
   const zoomableThumbUrl = fileId
     ? `https://drive.google.com/thumbnail?id=${fileId}&sz=w2000`
-    : certificate.thumbnailUrl ||
-      (certificate.driveLink?.includes('hbrp_publication_822305c3.pdf')
-        ? '/assets/aistudio/hbrp_publication_thumb.png'
-        : '');
+    : certificate.thumbnailUrl && isSafeHttpOrLocalUrl(certificate.thumbnailUrl)
+    ? certificate.thumbnailUrl
+    : '';
 
-  const previewUrl = resolvePlayablePdfUrl(certificate.driveLink, {
-    directPdfAllowed,
-    cloudinaryUrl: certItem.cloudinaryUrl,
-    fileName: certificate.title,
-    download: false,
-    forIframeEmbed: true,
-  });
-  const directViewUrl = resolvePlayablePdfUrl(certificate.driveLink, {
-    directPdfAllowed,
-    cloudinaryUrl: certItem.cloudinaryUrl,
-    fileName: certificate.title,
-    download: false,
-    forIframeEmbed: false,
-  });
+  const previewUrl = hasValidLink ? getGoogleDrivePdfPreviewUrl(certificate.driveLink) : '';
+  const directViewUrl = hasValidLink ? getGoogleDriveDirectViewUrl(certificate.driveLink) : '';
 
   const handleZoomOut = () => setZoom((z) => Math.max(0.75, Number((z - 0.25).toFixed(2))));
   const handleZoomIn = () => setZoom((z) => Math.min(3, Number((z + 0.25).toFixed(2))));
@@ -99,7 +73,7 @@ export const PdfModal: React.FC<PdfModalProps> = ({ isOpen, onClose, certificate
           </div>
 
           <div className="pdf-modal-actions">
-            {zoomableThumbUrl && (
+            {zoomableThumbUrl && hasValidLink && (
               <div className="pdf-mode-switch" role="group" aria-label="Preview mode">
                 <button
                   type="button"
@@ -174,7 +148,7 @@ export const PdfModal: React.FC<PdfModalProps> = ({ isOpen, onClose, certificate
                 }}
               />
             </div>
-          ) : (
+          ) : hasValidLink ? (
             <iframe
               key={previewUrl}
               src={previewUrl}
@@ -182,6 +156,21 @@ export const PdfModal: React.FC<PdfModalProps> = ({ isOpen, onClose, certificate
               className="pdf-modal-iframe"
               allow="autoplay"
             ></iframe>
+          ) : (
+            <div
+              style={{
+                padding: '48px 24px',
+                textAlign: 'center',
+                color: '#a1a1aa',
+              }}
+            >
+              <p style={{ margin: 0, color: '#f4f4f5', fontWeight: 600 }}>
+                Document link not added yet
+              </p>
+              <p style={{ margin: '6px 0 0 0', fontSize: '0.88rem' }}>
+                Paste a public Google Drive sharing link in Admin &rarr; Certificates &amp; Achievements.
+              </p>
+            </div>
           )}
         </div>
       </div>

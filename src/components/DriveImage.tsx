@@ -19,15 +19,13 @@ interface DriveImageProps {
   onStatusChange?: (status: 'loading' | 'loaded' | 'error') => void;
 }
 
-const LOCAL_PUBLICATION_THUMB_FALLBACK = '/assets/aistudio/hbrp_publication_thumb.png';
-
 export const DriveImage: React.FC<DriveImageProps> = ({
   driveUrl,
   thumbnailUrl,
   alt,
   className = '',
   wrapperClassName = '',
-  size = 1200,
+  size = 1000,
   isPublication = false,
   subtitle,
   fitMode,
@@ -35,22 +33,18 @@ export const DriveImage: React.FC<DriveImageProps> = ({
   onStatusChange,
 }) => {
   const [sources, setSources] = useState<string[]>([]);
-  const [sourceIndex, setSourceIndex] = useState(0);
-  const [loaded, setLoaded] = useState(false);
-  const [error, setError] = useState(false);
+  const [sourceIndex, setSourceIndex] = useState<number>(0);
+  const [loaded, setLoaded] = useState<boolean>(false);
+  const [error, setError] = useState<boolean>(false);
   const imgRef = useRef<HTMLImageElement>(null);
 
   const isPdf = isPdfCertificate(driveUrl);
   const fileId = getGoogleDriveFileId(driveUrl);
-  const resolvedLocalThumb =
-    !fileId && thumbnailUrl
-      ? thumbnailUrl
-      : !fileId && driveUrl?.includes('hbrp_publication_822305c3.pdf')
-      ? LOCAL_PUBLICATION_THUMB_FALLBACK
-      : '';
+  const hasAnySource = Boolean(driveUrl?.trim() || thumbnailUrl?.trim());
+  const resolvedLocalThumb = !fileId && thumbnailUrl ? thumbnailUrl : '';
 
-  // Only fall back to icon card if PDF has neither a Drive file ID nor a rendered thumbnail image
-  const isDirectPdfWithoutThumbnail = isPdf && !fileId && !resolvedLocalThumb;
+  // Fall back to clean icon card if PDF has no Drive file ID/thumbnail or no link is added yet
+  const isDirectPdfWithoutThumbnail = !hasAnySource || (isPdf && !fileId && !resolvedLocalThumb);
   const effectiveFitMode: 'cover' | 'contain' =
     fitMode || (isPublication || isPdf ? 'contain' : 'cover');
 
@@ -147,9 +141,9 @@ export const DriveImage: React.FC<DriveImageProps> = ({
           textAlign: 'center',
         }}
       >
-        <span className={`pdf-corner-badge ${isPublication ? 'pub-badge' : ''}`} title="PDF Document">
-          <i className={isPublication ? 'fas fa-book-open' : 'fas fa-file-pdf'}></i>{' '}
-          {isPublication ? 'JOURNAL PDF' : 'PDF'}
+        <span className={`pdf-corner-badge ${isPublication ? 'pub-badge' : ''}`} title={hasAnySource ? 'PDF Document' : 'Google Drive Link Pending'}>
+          <i className={isPublication ? 'fas fa-book-open' : hasAnySource ? 'fas fa-file-pdf' : 'fab fa-google-drive'}></i>{' '}
+          {isPublication ? 'PUBLICATION' : hasAnySource ? 'PDF' : 'DRIVE PENDING'}
         </span>
         <div
           style={{
@@ -165,13 +159,22 @@ export const DriveImage: React.FC<DriveImageProps> = ({
             fontSize: '21px',
           }}
         >
-          <i className={isPublication ? 'fas fa-scroll' : 'fas fa-file-pdf'}></i>
+          <i className={isPublication ? 'fas fa-scroll' : hasAnySource ? 'fas fa-file-pdf' : 'fas fa-image'}></i>
         </div>
         <span style={{ fontSize: '0.8rem', fontWeight: 600, color: '#f4f4f5', lineHeight: 1.3 }}>
-          {isPublication ? 'Publication Certificate' : 'PDF Certificate Document'}
+          {isPublication
+            ? 'Publication Certificate'
+            : hasAnySource
+            ? 'PDF Certificate Document'
+            : alt || 'Preview Pending'}
         </span>
         <span style={{ fontSize: '0.68rem', color: '#a1a1aa', lineHeight: 1.3 }}>
-          {subtitle || (isPublication ? 'Click to Preview Certificate' : 'Click to View PDF')}
+          {subtitle ||
+            (hasAnySource
+              ? isPublication
+                ? 'Click to View Details'
+                : 'Click to View PDF'
+              : 'Add Google Drive link in Admin')}
         </span>
       </div>
     );

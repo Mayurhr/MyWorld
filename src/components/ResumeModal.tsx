@@ -1,10 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect } from 'react';
 import { useResume } from '../hooks/useResume';
 import { analytics } from '../services/analytics';
 import {
-  getPublicCloudinaryStatus,
-  isCloudinaryUrl,
-  resolvePlayablePdfUrl,
+  getDocumentDownloadUrl,
+  getGoogleDriveDirectViewUrl,
+  getGoogleDrivePdfPreviewUrl,
+  isSafeHttpOrLocalUrl,
 } from '../utils/drive';
 
 interface ResumeModalProps {
@@ -12,28 +13,13 @@ interface ResumeModalProps {
   onClose: () => void;
 }
 
-const DEFAULT_RESUME_PDF_URL = '/assets/aistudio/Mayur_HR_resume_44a21ff2.pdf';
-
 export const ResumeModal: React.FC<ResumeModalProps> = ({ isOpen, onClose }) => {
   const { resume } = useResume();
-  const [directPdfAllowed, setDirectPdfAllowed] = useState<boolean | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
 
     analytics.trackResumeView();
-
-    let active = true;
-    getPublicCloudinaryStatus()
-      .then((status) => {
-        if (!active) return;
-        if (typeof status.directPdfAllowed === 'boolean') {
-          setDirectPdfAllowed(status.directPdfAllowed);
-        } else if (typeof resume?.directPdfDelivery === 'boolean') {
-          setDirectPdfAllowed(resume.directPdfDelivery);
-        }
-      })
-      .catch(() => {});
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
@@ -41,49 +27,21 @@ export const ResumeModal: React.FC<ResumeModalProps> = ({ isOpen, onClose }) => 
 
     window.addEventListener('keydown', handleKeyDown);
     return () => {
-      active = false;
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [isOpen, onClose, resume?.directPdfDelivery]);
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
-  const rawPreviewSource =
-    directPdfAllowed === true && resume?.cloudinaryUrl
-      ? resume.cloudinaryUrl
-      : resume?.resumePdfUrl || DEFAULT_RESUME_PDF_URL;
-
-  const previewUrl = resolvePlayablePdfUrl(rawPreviewSource, {
-    directPdfAllowed,
-    cloudinaryUrl: resume?.cloudinaryUrl,
-    fileName: resume?.fileName,
-    download: false,
-    forIframeEmbed: true,
-  });
-
-  const viewUrl = resolvePlayablePdfUrl(rawPreviewSource, {
-    directPdfAllowed,
-    cloudinaryUrl: resume?.cloudinaryUrl,
-    fileName: resume?.fileName,
-    download: false,
-    forIframeEmbed: false,
-  });
-
-  const rawDownloadSource =
-    directPdfAllowed === true && resume?.cloudinaryUrl
-      ? resume.cloudinaryUrl
-      : resume?.downloadUrl || resume?.resumePdfUrl || DEFAULT_RESUME_PDF_URL;
-
-  const downloadUrl = resolvePlayablePdfUrl(rawDownloadSource, {
-    directPdfAllowed,
-    cloudinaryUrl: resume?.cloudinaryUrl,
-    fileName: resume?.fileName,
-    download: true,
-  });
-
-  const usesDirectOrBridgeAttachment =
-    (isCloudinaryUrl(downloadUrl) && downloadUrl.includes('/fl_attachment')) ||
-    downloadUrl.includes('/api/public/cloudinary/pdf');
+  const rawSource = resume?.resumePdfUrl || '';
+  const hasResumeUrl = Boolean(rawSource && isSafeHttpOrLocalUrl(rawSource));
+  const previewUrl = hasResumeUrl ? getGoogleDrivePdfPreviewUrl(rawSource) : '';
+  const viewUrl = hasResumeUrl ? getGoogleDriveDirectViewUrl(rawSource) : '';
+  const rawDownloadSource = resume?.downloadUrl || rawSource;
+  const downloadUrl =
+    rawDownloadSource && isSafeHttpOrLocalUrl(rawDownloadSource)
+      ? getDocumentDownloadUrl(rawDownloadSource)
+      : '';
 
   return (
     <div
@@ -106,39 +64,66 @@ export const ResumeModal: React.FC<ResumeModalProps> = ({ isOpen, onClose }) => 
 
         <h2>My Resume</h2>
 
-        <iframe
-          id="resumeFrame"
-          key={previewUrl}
-          src={previewUrl}
-          width="100%"
-          height="550"
-          title="Mayur H R Resume"
-        />
+        {hasResumeUrl ? (
+          <>
+            <iframe
+              id="resumeFrame"
+              key={previewUrl}
+              src={previewUrl}
+              width="100%"
+              height="550"
+              title="Mayur H R Resume"
+            />
 
-        <div className="resume-actions">
-          <a
-            id="previewResumeBtn"
-            href={viewUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={() => analytics.trackResumeView()}
-          >
-            View PDF
-          </a>
+            <div className="resume-actions">
+              <a
+                id="previewResumeBtn"
+                href={viewUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => analytics.trackResumeView()}
+              >
+                View PDF
+              </a>
 
-          <a
-            id="downloadResumeBtn"
-            href={downloadUrl}
-            {...(!usesDirectOrBridgeAttachment
-              ? { download: resume?.fileName || 'Mayur_H_R_Resume.pdf' }
-              : {})}
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={() => analytics.trackResumeDownload()}
+              {downloadUrl && (
+                <a
+                  id="downloadResumeBtn"
+                  href={downloadUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => analytics.trackResumeDownload()}
+                >
+                  Download PDF
+                </a>
+              )}
+            </div>
+          </>
+        ) : (
+          <div
+            style={{
+              padding: '48px 24px',
+              textAlign: 'center',
+              color: '#a1a1aa',
+              background: '#141418',
+              borderRadius: '12px',
+              border: '1px solid rgba(255,255,255,0.08)',
+              marginTop: '12px',
+            }}
           >
-            Download PDF
-          </a>
-        </div>
+            <i
+              className="fas fa-file-pdf"
+              style={{ fontSize: '36px', color: '#ffdb70', marginBottom: '12px' }}
+              aria-hidden="true"
+            ></i>
+            <p style={{ margin: '0 0 6px 0', color: '#f4f4f5', fontWeight: 600 }}>
+              Resume link not added yet
+            </p>
+            <p style={{ margin: 0, fontSize: '0.88rem' }}>
+              Add a public Google Drive sharing link in Admin &rarr; Resume PDF to enable viewing and downloads.
+            </p>
+          </div>
+        )}
       </div>
     </div>
   );

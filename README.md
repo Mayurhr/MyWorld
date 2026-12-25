@@ -229,11 +229,6 @@ ADMIN_PASSWORD=your_strong_password
 # Google Gemini
 GEMINI_API_KEY=your_gemini_api_key
 
-# Cloudinary
-CLOUDINARY_CLOUD_NAME=your_cloud_name
-CLOUDINARY_API_KEY=your_cloudinary_api_key
-CLOUDINARY_API_SECRET=your_cloudinary_api_secret
-
 # Google Picker (if using Drive Picker features)
 GOOGLE_PICKER_API_KEY=your_google_picker_api_key
 VITE_GOOGLE_API_KEY=your_google_picker_api_key

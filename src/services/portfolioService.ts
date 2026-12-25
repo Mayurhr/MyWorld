@@ -147,7 +147,7 @@ const DEFAULT_PROFILE: ProfileData = {
   name: 'Mayur H R',
   tagline: '"Passionate about Learning & Growth"',
   aboutParagraphs: [
-    "I'm a Web Developer from Honnali, Davanagere, passionate about creating functional and user-friendly websites. I enjoy turning ideas into reality through clean code and intuitive designs.",
+    "I'm a Web Developer from Shimoga, passionate about creating functional and user-friendly websites. I enjoy turning ideas into reality through clean code and intuitive designs.",
     "My focus is on building responsive websites that deliver great user experiences. I pay attention to details and ensure my work meets both technical requirements and design standards.",
   ],
   profileImageUrl:
@@ -157,8 +157,8 @@ const DEFAULT_PROFILE: ProfileData = {
 
 const DEFAULT_RESUME: ResumeData = {
   id: 'main',
-  resumePdfUrl: '/assets/aistudio/Mayur_HR_resume_44a21ff2.pdf',
-  downloadUrl: '/assets/aistudio/Mayur_HR_resume_44a21ff2.pdf',
+  resumePdfUrl: '',
+  downloadUrl: '',
   fileName: 'Mayur_HR_resume.pdf',
   status: 'published',
 };
@@ -287,9 +287,7 @@ export interface StorageStatus {
   databaseId: string | null;
   reason?: string;
   authConfigured?: boolean;
-  cloudinaryConfigured?: boolean;
-  cloudinaryCloudName?: string | null;
-  cloudinaryMissing?: string[];
+  mediaStorage?: string;
 }
 
 export async function getStorageStatus(): Promise<StorageStatus> {

@@ -259,9 +259,9 @@ export const DEFAULT_SOCIAL_LINKS: SocialLinkItem[] = [
   {
     id: 'social_location',
     platform: 'Location',
-    url: 'https://www.google.com/maps/search/?api=1&query=Honnali+Davanagere+Karnataka+India',
+    url: 'https://www.google.com/maps/search/?api=1&query=Shimoga+Karnataka+India',
     icon: 'location-outline',
-    title: 'Honnali, Davanagere, Karnataka, India',
+    title: 'Shimoga, Karnataka, India',
     order: 1,
     isActive: true,
   },

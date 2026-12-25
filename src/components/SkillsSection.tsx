@@ -4,6 +4,7 @@ import { useSkills } from '../hooks/useSkills';
 export const SkillsSection: React.FC = () => {
   const { skillCategories } = useSkills();
   const [activeId, setActiveId] = useState<string>('');
+  const [mobileOpenId, setMobileOpenId] = useState<string>('');
   const [animCycle, setAnimCycle] = useState<number>(0);
   const [spawnOffsetY, setSpawnOffsetY] = useState<number>(0);
   const [connectorTop, setConnectorTop] = useState<number>(22);
@@ -19,7 +20,10 @@ export const SkillsSection: React.FC = () => {
       setActiveId(skillCategories[0].id);
       setAnimCycle((n) => n + 1);
     }
-  }, [skillCategories, activeId]);
+    if (mobileOpenId && !skillCategories.some((c) => c.id === mobileOpenId)) {
+      setMobileOpenId('');
+    }
+  }, [skillCategories, activeId, mobileOpenId]);
 
   const activeIndex = Math.max(
     0,
@@ -38,15 +42,9 @@ export const SkillsSection: React.FC = () => {
     const btnCenterY = btnRect.top + btnRect.height / 2;
     const relativeCenterY = btnCenterY - panelRect.top;
 
-    // On side-by-side layout, launch skills from the vertical center of the active button
-    const isDesktopTwoCol = window.innerWidth >= 768;
-    setConnectorTop(Math.max(12, Math.min(panelRect.height - 12, relativeCenterY)));
-    if (isDesktopTwoCol) {
-      const gridMidY = Math.min(panelRect.height * 0.45, 160);
-      setSpawnOffsetY(Math.round(relativeCenterY - gridMidY));
-    } else {
-      setSpawnOffsetY(0);
-    }
+    setConnectorTop(Math.max(12, Math.min(Math.max(panelRect.height - 12, 12), relativeCenterY)));
+    const panelMidY = Math.min(panelRect.height * 0.42, 150);
+    setSpawnOffsetY(Math.round(relativeCenterY - panelMidY));
   };
 
   useLayoutEffect(() => {
@@ -61,9 +59,13 @@ export const SkillsSection: React.FC = () => {
 
   if (!skillCategories || skillCategories.length === 0) return null;
 
-  const handleSelectCategory = (id: string) => {
+  const handleDesktopSelectCategory = (id: string) => {
     setActiveId(id);
     setAnimCycle((n) => n + 1);
+  };
+
+  const handleMobileToggleCategory = (id: string) => {
+    setMobileOpenId((prev) => (prev === id ? '' : id));
   };
 
   const formatSerial = (index: number) => String(index + 1).padStart(2, '0');
@@ -76,8 +78,8 @@ export const SkillsSection: React.FC = () => {
             <h2 className="h2 article-title">Technical Skills</h2>
           </header>
 
-          <div ref={stageRef} className="skills-two-panel skills-emerge-stage">
-            {/* LEFT HALF: Compact 1-column vertical list of numbered category buttons */}
+          {/* DESKTOP & LAPTOP (>= 768px): Two-Panel Layout with Single-Column Vertical Subskills */}
+          <div ref={stageRef} className="skills-two-panel skills-emerge-stage skills-desktop-view">
             <div
               className="skills-categories-panel"
               role="tablist"
@@ -98,7 +100,7 @@ export const SkillsSection: React.FC = () => {
                     aria-selected={isSelected}
                     aria-controls={`skill-panel-${category.id}`}
                     className={`skills-category-nav-btn ${isSelected ? 'is-active' : ''}`}
-                    onClick={() => handleSelectCategory(category.id)}
+                    onClick={() => handleDesktopSelectCategory(category.id)}
                   >
                     <span className="skills-cat-serial">{formatSerial(idx)}</span>
                     <span className="skills-cat-icon" aria-hidden="true">
@@ -114,7 +116,6 @@ export const SkillsSection: React.FC = () => {
               })}
             </div>
 
-            {/* RIGHT HALF: Clipped animation stage where subskills emerge horizontally from behind the active button */}
             <div
               ref={rightPanelRef}
               id={`skill-panel-${activeCategory.id}`}
@@ -128,7 +129,6 @@ export const SkillsSection: React.FC = () => {
                 } as React.CSSProperties
               }
             >
-              {/* Subtle horizontal launch line aligned with active category button */}
               <div
                 key={`beam-${activeCategory.id}-${animCycle}`}
                 className="skills-launch-beam"
@@ -146,15 +146,16 @@ export const SkillsSection: React.FC = () => {
                   <h3 className="skills-details-title">{activeCategory.name}</h3>
                 </div>
 
-                <div className="skills-details-list" role="list">
+                {/* Single vertical column — one subskill per row */}
+                <div className="skills-details-list skills-vertical-list" role="list">
                   {(activeCategory.skills || []).map((skill, sIdx) => (
                     <div
                       key={`${activeCategory.id}-${skill.id}-${animCycle}`}
                       role="listitem"
-                      className="skills-detail-item skills-emerge-item"
+                      className="skills-detail-item skills-emerge-item skills-vertical-row"
                       style={
                         {
-                          '--skill-index': Math.min(sIdx, 14),
+                          '--skill-index': Math.min(sIdx, 18),
                         } as React.CSSProperties
                       }
                     >
@@ -171,6 +172,67 @@ export const SkillsSection: React.FC = () => {
                 </div>
               </div>
             </div>
+          </div>
+
+          {/* MOBILE (< 768px): Full-Width Expandable Accordion with Responsive 2–4 Column Subskills */}
+          <div
+            className="skills-mobile-accordion"
+            aria-label="Skill categories"
+          >
+            {skillCategories.map((category, idx) => {
+              const isExpanded = mobileOpenId === category.id;
+              return (
+                <div
+                  key={`mobile-${category.id}`}
+                  className={`skills-accordion-item ${isExpanded ? 'is-expanded' : ''}`}
+                >
+                  <button
+                    type="button"
+                    aria-expanded={isExpanded}
+                    aria-controls={`mobile-skill-panel-${category.id}`}
+                    className={`skills-accordion-trigger ${isExpanded ? 'is-active' : ''}`}
+                    onClick={() => handleMobileToggleCategory(category.id)}
+                  >
+                    <span className="skills-cat-serial">{formatSerial(idx)}</span>
+                    <span className="skills-cat-icon" aria-hidden="true">
+                      <i className={category.icon || 'fas fa-code'}></i>
+                    </span>
+                    <span className="skills-cat-name">{category.name}</span>
+                    <i
+                      className="fas fa-chevron-right skills-accordion-arrow"
+                      aria-hidden="true"
+                    ></i>
+                  </button>
+
+                  <div
+                    id={`mobile-skill-panel-${category.id}`}
+                    className="skills-accordion-collapse"
+                    aria-hidden={!isExpanded}
+                  >
+                    <div className="skills-accordion-collapse-inner">
+                      <div className="skills-mobile-subgrid" role="list">
+                        {(category.skills || []).map((skill) => (
+                          <div
+                            key={`mobile-${category.id}-${skill.id}`}
+                            role="listitem"
+                            className="skills-mobile-badge"
+                          >
+                            <span className="skills-detail-item-icon" aria-hidden="true">
+                              {skill.icon ? (
+                                <i className={skill.icon}></i>
+                              ) : (
+                                <i className="fas fa-check-circle"></i>
+                              )}
+                            </span>
+                            <span className="skills-mobile-badge-name">{skill.name}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </article>
       </section>

@@ -1,11 +1,19 @@
 import { Certificate, CustomLink, Project } from '../types';
-import { getGoogleDriveDirectViewUrl, isSafeHttpOrLocalUrl } from './drive';
+import { getGoogleDriveFileId, isSafeHttpOrLocalUrl } from './drive';
 
 export function sanitizeLinkUrl(raw?: string): string {
   if (!raw || typeof raw !== 'string') return '';
   const trimmed = raw.trim();
   if (!trimmed) return '';
   return isSafeHttpOrLocalUrl(trimmed) ? trimmed : '';
+}
+
+function normalizeDedupeKey(rawUrl: string): string {
+  const driveId = getGoogleDriveFileId(rawUrl);
+  if (driveId) {
+    return `drive:${driveId.toLowerCase()}`;
+  }
+  return rawUrl.trim().toLowerCase().replace(/\/+$/, '');
 }
 
 export function getLinkIconClass(link: Pick<CustomLink, 'headline' | 'url'>): string {
@@ -19,10 +27,17 @@ export function getLinkIconClass(link: Pick<CustomLink, 'headline' | 'url'>): st
   if (h.includes('certificate') || h.includes('pdf') || u.endsWith('.pdf')) {
     return 'fas fa-file-pdf';
   }
-  if (h.includes('video') || h.includes('watch') || u.includes('youtube.com') || u.includes('youtu.be') || u.includes('vimeo.com') || u.endsWith('.mp4')) {
+  if (
+    h.includes('video') ||
+    h.includes('watch') ||
+    u.includes('youtube.com') ||
+    u.includes('youtu.be') ||
+    u.includes('vimeo.com') ||
+    u.endsWith('.mp4')
+  ) {
     return 'fas fa-play-circle';
   }
-  if (h.includes('presentation') || h.includes('slide') || h.includes('deck')) {
+  if (h.includes('presentation') || h.includes('slide') || h.includes('deck') || h.includes('ppt')) {
     return 'fas fa-file-powerpoint';
   }
   if (h.includes('offer') || h.includes('letter')) {
@@ -53,77 +68,80 @@ export function isVideoLinkUrl(url?: string): boolean {
 }
 
 /**
- * Resolves all displayable links for a certificate/achievement,
- * combining custom `certificate.links` with legacy fixed fields without duplicates.
+ * Resolves all displayable links for a certificate/achievement.
+ * Does NOT auto-generate a duplicate "View Certificate" link from `cert.driveLink`
+ * because the certificate itself is already displayed in the preview viewer.
  */
-export function resolveCertificateLinks(cert: Certificate, isPublication: boolean): CustomLink[] {
+export function resolveCertificateLinks(cert: Certificate, _isPublication?: boolean): CustomLink[] {
   const result: CustomLink[] = [];
-  const seenUrls = new Set<string>();
+  const seenKeys = new Set<string>();
+  const certDriveId = getGoogleDriveFileId(cert.driveLink || '');
+  const certDriveKey = certDriveId ? `drive:${certDriveId.toLowerCase()}` : '';
 
-  const pushUnique = (id: string, headline: string, rawUrl?: string, normalizeDrive = false) => {
+  const pushUnique = (
+    id: string,
+    headline: string,
+    rawUrl?: string,
+    skipIfSameAsPrimaryCert = false
+  ) => {
     const cleanUrl = sanitizeLinkUrl(rawUrl);
     if (!cleanUrl) return;
-    const finalUrl = normalizeDrive ? getGoogleDriveDirectViewUrl(cleanUrl) || cleanUrl : cleanUrl;
-    const dedupeKey = finalUrl.toLowerCase().replace(/\/+$/, '');
-    if (seenUrls.has(dedupeKey)) return;
-    seenUrls.add(dedupeKey);
+    const dedupeKey = normalizeDedupeKey(cleanUrl);
+    if (skipIfSameAsPrimaryCert && certDriveKey && dedupeKey === certDriveKey) return;
+    if (seenKeys.has(dedupeKey)) return;
+    seenKeys.add(dedupeKey);
     result.push({
       id,
       headline: headline.trim() || 'View Link',
-      url: finalUrl,
+      url: cleanUrl,
     });
   };
 
   // 1. User-configured flexible links take top priority (preserves custom headlines & ordering)
   if (Array.isArray(cert.links) && cert.links.length > 0) {
     cert.links.forEach((item, idx) => {
-      pushUnique(item.id || `custom_${idx}`, item.headline, item.url);
+      pushUnique(item.id || `custom_${idx}`, item.headline, item.url, false);
     });
   }
 
-  // 2. Include legacy fixed fields when not already present in custom links
+  // 2. Include genuine legacy fixed links (DOI, GitHub, Presentation, Offer Letter, Demo Video)
+  //    without duplicating any URL or auto-generating a "View Certificate" link.
   const doiUrl = cert.publication?.doi;
   if (doiUrl) {
-    pushUnique('legacy_doi', 'Publication DOI', doiUrl);
-  }
-
-  if (cert.driveLink) {
-    pushUnique(
-      'legacy_certificate',
-      isPublication ? 'Publication Certificate' : 'View Certificate',
-      cert.driveLink,
-      true
-    );
+    pushUnique('legacy_doi', 'Publication DOI', doiUrl, true);
   }
 
   const githubUrl = cert.github || cert.achievement?.github;
   if (githubUrl) {
-    pushUnique('legacy_github', 'Source Code on GitHub', githubUrl);
+    pushUnique('legacy_github', 'Source Code on GitHub', githubUrl, true);
   }
 
   const presentationUrl = cert.presentation || cert.achievement?.presentation;
   if (presentationUrl) {
-    pushUnique('legacy_presentation', 'View Presentation', presentationUrl);
+    pushUnique('legacy_presentation', 'View Presentation', presentationUrl, true);
   }
 
   const offerLetterUrl = cert.offerLetter || cert.achievement?.offerLetter;
   if (offerLetterUrl) {
-    pushUnique('legacy_offer', 'View Offer Letter', offerLetterUrl);
+    pushUnique('legacy_offer', 'View Offer Letter', offerLetterUrl, true);
   }
 
   const demoVideoUrl = cert.demoVideo || cert.achievement?.demoVideo;
   if (demoVideoUrl) {
-    pushUnique('legacy_demo', 'Watch Demo Video', demoVideoUrl);
+    pushUnique('legacy_demo', 'Watch Demo Video', demoVideoUrl, true);
   }
 
   return result;
 }
 
 /**
- * Resolves initial editable link rows for AdminCertificates so legacy fixed fields
- * are never hidden or silently dropped when editing an older record.
+ * Resolves initial editable link rows for AdminCertificates so real legacy links
+ * are preserved without auto-seeding a duplicate "View Certificate" row from `driveLink`.
  */
-export function getEditableCertificateLinks(cert: Partial<Certificate>, isPublication: boolean): CustomLink[] {
+export function getEditableCertificateLinks(
+  cert: Partial<Certificate>,
+  _isPublication?: boolean
+): CustomLink[] {
   if (Array.isArray(cert.links) && cert.links.length > 0) {
     return cert.links.map((l, idx) => ({
       id: l.id || `link_${Date.now()}_${idx}`,
@@ -137,7 +155,7 @@ export function getEditableCertificateLinks(cert: Partial<Certificate>, isPublic
   const add = (headline: string, url?: string) => {
     const clean = (url || '').trim();
     if (!clean) return;
-    const key = clean.toLowerCase().replace(/\/+$/, '');
+    const key = normalizeDedupeKey(clean);
     if (seen.has(key)) return;
     seen.add(key);
     seeded.push({
@@ -148,7 +166,6 @@ export function getEditableCertificateLinks(cert: Partial<Certificate>, isPublic
   };
 
   add('Publication DOI', cert.publication?.doi);
-  add(isPublication ? 'Publication Certificate' : 'View Certificate', cert.driveLink);
   add('Source Code on GitHub', cert.github || cert.achievement?.github);
   add('View Presentation', cert.presentation || cert.achievement?.presentation);
   add('View Offer Letter', cert.offerLetter || cert.achievement?.offerLetter);
@@ -163,14 +180,14 @@ export function getEditableCertificateLinks(cert: Partial<Certificate>, isPublic
  */
 export function resolveProjectLinks(project: Project): CustomLink[] {
   const result: CustomLink[] = [];
-  const seenUrls = new Set<string>();
+  const seenKeys = new Set<string>();
 
   const pushUnique = (id: string, headline: string, rawUrl?: string) => {
     const cleanUrl = sanitizeLinkUrl(rawUrl);
     if (!cleanUrl) return;
-    const dedupeKey = cleanUrl.toLowerCase().replace(/\/+$/, '');
-    if (seenUrls.has(dedupeKey)) return;
-    seenUrls.add(dedupeKey);
+    const dedupeKey = normalizeDedupeKey(cleanUrl);
+    if (seenKeys.has(dedupeKey)) return;
+    seenKeys.add(dedupeKey);
     result.push({
       id,
       headline: headline.trim() || 'View Link',
@@ -205,7 +222,7 @@ export function getEditableProjectLinks(project: Partial<Project>): CustomLink[]
   const add = (headline: string, url?: string) => {
     const clean = (url || '').trim();
     if (!clean) return;
-    const key = clean.toLowerCase().replace(/\/+$/, '');
+    const key = normalizeDedupeKey(clean);
     if (seen.has(key)) return;
     seen.add(key);
     seeded.push({

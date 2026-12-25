@@ -3,15 +3,18 @@ import {
   getCertificates,
   saveCertificate,
   deleteCertificate,
+  isFirestoreCloudConnected,
   CertificateItem,
 } from '../../services/portfolioService';
 import { DriveImage } from '../../components/DriveImage';
 import { FullscreenImageModal } from '../../components/FullscreenImageModal';
 import { PdfModal } from '../../components/PdfModal';
 import {
+  checkGoogleDriveAccessibility,
   isPdfCertificate,
   getGoogleDriveFileId,
   getGoogleDriveUrlValidation,
+  DriveAccessibilityCheck,
 } from '../../utils/drive';
 import { isPublicationCertificate } from '../../services/certificateService';
 import { DynamicLinksEditor } from '../../components/admin/DynamicLinksEditor';
@@ -34,6 +37,8 @@ export const AdminCertificates: React.FC = () => {
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
+  const [checkingDrive, setCheckingDrive] = useState<boolean>(false);
+  const [driveCheck, setDriveCheck] = useState<DriveAccessibilityCheck | null>(null);
 
   // Delete confirmation modal
   const [deleteTarget, setDeleteTarget] = useState<CertificateItem | null>(null);
@@ -144,12 +149,12 @@ export const AdminCertificates: React.FC = () => {
 
   const handleDriveLinkChange = (value: string) => {
     if (!editingCert) return;
+    setDriveCheck(null);
     const isChanged = value.trim() !== originalDriveLink.trim();
     const nextFileId = getGoogleDriveFileId(value);
     setEditingCert({
       ...editingCert,
       driveLink: value,
-      // Clear stale local thumbnail whenever user switches to a different Drive link
       thumbnailUrl: isChanged && nextFileId ? '' : isChanged ? '' : editingCert.thumbnailUrl,
     });
   };
@@ -258,14 +263,43 @@ export const AdminCertificates: React.FC = () => {
       };
 
       await saveCertificate(payload);
+      const savedToCloud = isFirestoreCloudConnected();
       setIsFormOpen(false);
       setEditingCert(null);
       await loadAllCertificates();
-      showSuccessNotice(editingCert.id ? 'Certificate updated and saved.' : 'Certificate added and saved.');
+      showSuccessNotice(
+        `${editingCert.id ? 'Certificate updated' : 'Certificate added'} (${
+          savedToCloud ? 'saved to Cloud Firestore' : 'saved locally — connect Google to persist across redeploys'
+        }).`
+      );
     } catch (err: any) {
       setActionError(`Failed to save certificate: ${err.message}`);
     } finally {
       setIsSaving(false);
+    }
+  };
+
+  const handleCheckDriveAccess = async () => {
+    const rawUrl = editingCert?.driveLink?.trim() || '';
+    if (!rawUrl) return;
+    setCheckingDrive(true);
+    setActionError(null);
+    try {
+      const token = sessionStorage.getItem('admin_session_token');
+      const result = await checkGoogleDriveAccessibility(
+        rawUrl,
+        token ? `Bearer ${token}` : undefined
+      );
+      setDriveCheck(result);
+      if (result.accessible) {
+        setThumbStatus('loaded');
+      } else {
+        setThumbStatus('error');
+      }
+    } catch (err: any) {
+      setActionError(err?.message || 'Could not validate Google Drive link.');
+    } finally {
+      setCheckingDrive(false);
     }
   };
 
@@ -848,22 +882,72 @@ export const AdminCertificates: React.FC = () => {
                 <label htmlFor="cert-drive-input" style={{ display: 'block', fontSize: '0.82rem', fontWeight: 500, color: '#d4d4d8', marginBottom: '5px' }}>
                   Certificate / Preview Source URL (Google Drive link or local path)
                 </label>
-                <input
-                  id="cert-drive-input"
-                  type="text"
-                  value={editingCert.driveLink || ''}
-                  onChange={(e) => handleDriveLinkChange(e.target.value)}
-                  placeholder="https://drive.google.com/file/d/FILE_ID/view?usp=sharing"
-                  style={{
-                    ...inputStyle,
-                    borderColor:
-                      editingCert.driveLink?.trim() && !urlValidation.valid
-                        ? '#ef4444'
-                        : '#3f3f46',
-                  }}
-                />
+                <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+                  <input
+                    id="cert-drive-input"
+                    type="text"
+                    value={editingCert.driveLink || ''}
+                    onChange={(e) => handleDriveLinkChange(e.target.value)}
+                    placeholder="https://drive.google.com/file/d/FILE_ID/view?usp=sharing"
+                    style={{
+                      ...inputStyle,
+                      flex: '1 1 260px',
+                      borderColor:
+                        editingCert.driveLink?.trim() && !urlValidation.valid
+                          ? '#ef4444'
+                          : '#3f3f46',
+                    }}
+                  />
+                  {urlValidation.isGoogleDrive && urlValidation.valid && (
+                    <button
+                      type="button"
+                      onClick={handleCheckDriveAccess}
+                      disabled={checkingDrive}
+                      data-testid="check-cert-drive-btn"
+                      style={{
+                        padding: '10px 14px',
+                        borderRadius: '8px',
+                        border: '1px solid rgba(59, 130, 246, 0.5)',
+                        backgroundColor: 'rgba(37, 99, 235, 0.16)',
+                        color: '#93c5fd',
+                        fontSize: '0.8rem',
+                        fontWeight: 600,
+                        cursor: checkingDrive ? 'not-allowed' : 'pointer',
+                        whiteSpace: 'nowrap',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '7px',
+                      }}
+                    >
+                      <i className={checkingDrive ? 'fas fa-spinner fa-spin' : 'fas fa-shield-alt'}></i>
+                      <span>{checkingDrive ? 'Checking...' : 'Check Public Access'}</span>
+                    </button>
+                  )}
+                </div>
+                {driveCheck && (
+                  <div
+                    style={{
+                      marginTop: '6px',
+                      padding: '8px 10px',
+                      borderRadius: '8px',
+                      fontSize: '0.76rem',
+                      backgroundColor: driveCheck.accessible
+                        ? 'rgba(16, 185, 129, 0.12)'
+                        : 'rgba(245, 158, 11, 0.12)',
+                      border: driveCheck.accessible
+                        ? '1px solid rgba(16, 185, 129, 0.35)'
+                        : '1px solid rgba(245, 158, 11, 0.4)',
+                      color: driveCheck.accessible ? '#6ee7b7' : '#fcd34d',
+                    }}
+                  >
+                    {driveCheck.accessible
+                      ? `Public access verified (${driveCheck.fileKind.toUpperCase()}). Preview is ready.`
+                      : driveCheck.warning ||
+                        'This Google Drive file appears private or inaccessible. Set sharing to "Anyone with the link – Viewer".'}
+                  </div>
+                )}
                 <div style={{ marginTop: '6px', fontSize: '0.74rem', color: '#a1a1aa' }}>
-                  Set sharing in Google Drive to <strong style={{ color: '#e4e4e7' }}>Anyone with the link – Viewer</strong>.
+                  Paste a public Google Drive sharing link (<strong style={{ color: '#e4e4e7' }}>Anyone with the link – Viewer</strong>). Thumbnails and PDF previews load directly from Google Drive.
                 </div>
 
                 {/* Live Thumbnail Validation & Preview Box */}
@@ -1262,7 +1346,7 @@ export const AdminCertificates: React.FC = () => {
 
       {/* Preview Modal */}
       {previewCert && (
-        isPdfCertificate(previewCert.driveLink) ? (
+        isPdfCertificate(previewCert.driveLink) && !previewCert.thumbnailUrl ? (
           <PdfModal
             isOpen={Boolean(previewCert)}
             onClose={() => setPreviewCert(null)}

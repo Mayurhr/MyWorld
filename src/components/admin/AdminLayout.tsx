@@ -1,6 +1,12 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { NavLink, Link, Outlet, useNavigate, useLocation } from 'react-router-dom';
+import { onAuthStateChanged } from 'firebase/auth';
 import { useAdminAuth } from '../../context/AdminAuthContext';
+import {
+  auth,
+  isFirebaseAuthorizedAdmin,
+  signInToFirebaseAdmin,
+} from '../../services/firebase';
 
 interface IncomingMessagePreview {
   id: string;
@@ -37,6 +43,42 @@ export const AdminLayout: React.FC = () => {
   const [unreadCount, setUnreadCount] = useState<number>(0);
   const [showMessagePopup, setShowMessagePopup] = useState<boolean>(false);
   const [latestIncoming, setLatestIncoming] = useState<IncomingMessagePreview | null>(null);
+
+  // Honest Cloud Firestore persistence connection status
+  const [cloudConnected, setCloudConnected] = useState<boolean>(() =>
+    isFirebaseAuthorizedAdmin(auth.currentUser)
+  );
+  const [cloudEmail, setCloudEmail] = useState<string | null>(
+    () => (isFirebaseAuthorizedAdmin(auth.currentUser) ? auth.currentUser?.email || null : null)
+  );
+  const [connectingCloud, setConnectingCloud] = useState<boolean>(false);
+  const [cloudError, setCloudError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (fbUser) => {
+      const authorized = isFirebaseAuthorizedAdmin(fbUser);
+      setCloudConnected(authorized);
+      setCloudEmail(authorized ? fbUser?.email || null : null);
+    });
+    return () => unsub();
+  }, []);
+
+  const handleConnectCloudSync = async () => {
+    if (connectingCloud) return;
+    setConnectingCloud(true);
+    setCloudError(null);
+    try {
+      const fbUser = await signInToFirebaseAdmin();
+      if (fbUser && isFirebaseAuthorizedAdmin(fbUser)) {
+        setCloudConnected(true);
+        setCloudEmail(fbUser.email || null);
+      }
+    } catch (err: any) {
+      setCloudError(err?.message || 'Unable to connect Google Cloud Sync.');
+    } finally {
+      setConnectingCloud(false);
+    }
+  };
 
   const handleLogout = async () => {
     await logout();
@@ -198,34 +240,23 @@ export const AdminLayout: React.FC = () => {
   const navGroups: NavGroup[] = useMemo(
     () => [
       {
-        id: 'overview',
-        title: 'Overview',
-        items: [{ to: '/admin', label: 'Dashboard Overview', icon: 'fas fa-chart-pie', end: true }],
-      },
-      {
-        id: 'personal',
-        title: 'Personal Information',
+        id: 'main',
+        title: 'Portfolio',
         items: [
-          { to: '/admin/profile', label: 'Profile & Bio', icon: 'fas fa-user-edit', end: false },
-          { to: '/admin/resume', label: 'Resume PDF', icon: 'fas fa-file-pdf', end: false },
-        ],
-      },
-      {
-        id: 'content',
-        title: 'Portfolio Content',
-        items: [
+          { to: '/admin', label: 'Overview', icon: 'fas fa-chart-pie', end: true },
+          { to: '/admin/profile', label: 'About Me', icon: 'fas fa-user-edit', end: false },
           { to: '/admin/qualifications', label: 'Academic Background', icon: 'fas fa-graduation-cap', end: false },
           { to: '/admin/skills', label: 'Technical Skills', icon: 'fas fa-tools', end: false },
-          { to: '/admin/projects', label: 'Projects', icon: 'fas fa-layer-group', end: false },
           { to: '/admin/certificates', label: 'Certificates & Achievements', icon: 'fas fa-award', end: false },
-          { to: '/admin/experience', label: 'Experience', icon: 'fas fa-briefcase', end: false },
+          { to: '/admin/projects', label: 'Projects', icon: 'fas fa-layer-group', end: false },
         ],
       },
       {
-        id: 'contact',
-        title: 'Contact Management',
+        id: 'connect',
+        title: 'Communication',
         items: [
-          { to: '/admin/messages', label: 'Messages', icon: 'fas fa-envelope', end: false, badge: unreadCount },
+          { to: '/admin/messages', label: 'Contact Messages', icon: 'fas fa-envelope', end: false, badge: unreadCount },
+          { to: '/admin/connect', label: 'Social Links', icon: 'fas fa-share-alt', end: false },
         ],
       },
       {
@@ -233,9 +264,9 @@ export const AdminLayout: React.FC = () => {
         title: 'Settings',
         items: [
           { to: '/admin/settings', label: 'Portfolio Settings', icon: 'fas fa-sliders-h', end: false },
-          { to: '/admin/connect', label: 'Social Links', icon: 'fas fa-share-alt', end: false },
+          { to: '/admin/resume', label: 'Resume PDF', icon: 'fas fa-file-pdf', end: false },
           { to: '/admin/analytics', label: 'Analytics', icon: 'fas fa-chart-line', end: false },
-          { to: '/admin/account', label: 'Account Settings', icon: 'fas fa-user-shield', end: false },
+          { to: '/admin/account', label: 'Account', icon: 'fas fa-user-shield', end: false },
         ],
       },
     ],
@@ -606,6 +637,74 @@ export const AdminLayout: React.FC = () => {
 
         {/* Content Outlet */}
         <main className="admin-main-content">
+          {!cloudConnected ? (
+            <div
+              role="status"
+              data-testid="cloud-sync-disconnected-banner"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: '12px',
+                padding: '10px 14px',
+                marginBottom: '18px',
+                borderRadius: '10px',
+                backgroundColor: 'rgba(245, 158, 11, 0.1)',
+                border: '1px solid rgba(245, 158, 11, 0.35)',
+                color: '#fcd34d',
+                fontSize: '0.82rem',
+              }}
+            >
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                <span>
+                  <i className="fas fa-cloud" style={{ marginRight: '7px' }}></i>
+                  <strong>Local preview mode:</strong> Connect Google to save edits persistently to Cloud Firestore so changes survive redeploys and update the live site immediately.
+                </span>
+                {cloudError && (
+                  <span style={{ color: '#fca5a5', fontSize: '0.76rem' }}>{cloudError}</span>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={handleConnectCloudSync}
+                disabled={connectingCloud}
+                style={{
+                  padding: '6px 12px',
+                  borderRadius: '8px',
+                  border: '1px solid rgba(255, 219, 112, 0.5)',
+                  backgroundColor: 'rgba(255, 219, 112, 0.15)',
+                  color: '#fde68a',
+                  fontSize: '0.78rem',
+                  fontWeight: 600,
+                  cursor: connectingCloud ? 'not-allowed' : 'pointer',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {connectingCloud ? 'Connecting...' : 'Connect Google for Cloud Sync'}
+              </button>
+            </div>
+          ) : (
+            <div
+              data-testid="cloud-sync-connected-badge"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '4px 10px',
+                marginBottom: '14px',
+                borderRadius: '6px',
+                backgroundColor: 'rgba(16, 185, 129, 0.1)',
+                border: '1px solid rgba(16, 185, 129, 0.3)',
+                color: '#6ee7b7',
+                fontSize: '0.75rem',
+                fontWeight: 600,
+              }}
+            >
+              <i className="fas fa-check-circle"></i>
+              <span>Cloud Firestore Sync Active ({cloudEmail})</span>
+            </div>
+          )}
           <Outlet />
         </main>
       </div>

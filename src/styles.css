@@ -9667,6 +9667,14 @@ img.img-hidden {
         grid-template-columns: 1fr;
     }
 
+    .contact-compact-panel {
+        order: 1;
+    }
+
+    .contact-compact-side {
+        order: 2;
+    }
+
     .contact-compact-panel,
     .contact-compact-side {
         padding: 20px;
@@ -9684,3 +9692,543 @@ img.img-hidden {
         padding: 0 7px;
     }
 }
+
+/* ============================================================================
+   GET IN TOUCH: SUBTLE FLOATING CONVERSATION BUBBLE ANIMATION
+   ============================================================================ */
+.contact-prompts-card {
+    position: relative;
+    overflow: hidden;
+}
+
+.contact-prompts-content,
+.contact-prompts-connect {
+    position: relative;
+    z-index: 2;
+}
+
+.contact-floating-decor {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 1;
+    overflow: hidden;
+}
+
+.contact-float-bubble {
+    position: absolute;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    color: rgba(255, 219, 112, 0.38);
+    background: rgba(255, 219, 112, 0.06);
+    border: 1px solid rgba(255, 219, 112, 0.16);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+    will-change: transform, opacity;
+}
+
+.contact-float-bubble.bubble-a {
+    width: 34px;
+    height: 34px;
+    font-size: 0.85rem;
+    top: 14px;
+    right: 16px;
+    animation: contactBubbleFloatA 6.5s ease-in-out infinite;
+}
+
+.contact-float-bubble.bubble-b {
+    width: 26px;
+    height: 26px;
+    font-size: 0.68rem;
+    top: 44%;
+    right: 18px;
+    animation: contactBubbleFloatB 8s ease-in-out infinite;
+}
+
+.contact-float-bubble.bubble-c {
+    width: 22px;
+    height: 22px;
+    font-size: 0.62rem;
+    bottom: 24px;
+    left: 16px;
+    opacity: 0.5;
+    animation: contactBubbleFloatC 7.2s ease-in-out infinite;
+}
+
+.contact-float-dot {
+    position: absolute;
+    border-radius: 50%;
+    background: rgba(255, 219, 112, 0.35);
+    will-change: transform, opacity;
+}
+
+.contact-float-dot.dot-a {
+    width: 5px;
+    height: 5px;
+    top: 58px;
+    right: 58px;
+    animation: contactBubbleFloatB 5.8s ease-in-out infinite;
+}
+
+.contact-float-dot.dot-b {
+    width: 4px;
+    height: 4px;
+    bottom: 42%;
+    left: 24px;
+    opacity: 0.4;
+    animation: contactBubbleFloatA 6.8s ease-in-out infinite reverse;
+}
+
+.contact-float-dot.dot-c {
+    width: 6px;
+    height: 6px;
+    bottom: 18px;
+    right: 32px;
+    opacity: 0.25;
+    animation: contactBubbleFloatC 8.4s ease-in-out infinite;
+}
+
+@keyframes contactBubbleFloatA {
+    0%, 100% {
+        transform: translate3d(0, 0, 0) rotate(0deg);
+        opacity: 0.65;
+    }
+    50% {
+        transform: translate3d(-4px, -9px, 0) rotate(5deg);
+        opacity: 0.95;
+    }
+}
+
+@keyframes contactBubbleFloatB {
+    0%, 100% {
+        transform: translate3d(0, 0, 0) scale(1);
+        opacity: 0.45;
+    }
+    50% {
+        transform: translate3d(5px, -11px, 0) scale(1.06);
+        opacity: 0.8;
+    }
+}
+
+@keyframes contactBubbleFloatC {
+    0%, 100% {
+        transform: translate3d(0, 0, 0);
+        opacity: 0.35;
+    }
+    50% {
+        transform: translate3d(3px, -7px, 0);
+        opacity: 0.7;
+    }
+}
+
+@media (max-width: 767px) {
+    .contact-float-bubble.bubble-a {
+        width: 28px;
+        height: 28px;
+        font-size: 0.75rem;
+        top: 12px;
+        right: 12px;
+    }
+
+    .contact-float-bubble.bubble-b {
+        width: 22px;
+        height: 22px;
+        font-size: 0.6rem;
+        top: 40%;
+        right: 12px;
+    }
+
+    .contact-float-bubble.bubble-c {
+        display: none;
+    }
+}
+
+/* ============================================================================
+   ACADEMIC BACKGROUND: COMPACT MOBILE LAYOUT (< 768px)
+   ============================================================================ */
+@media (max-width: 767px) {
+    .academic-cards-grid {
+        gap: 10px !important;
+    }
+
+    .academic-static-card {
+        padding: 13px 14px !important;
+        border-radius: 12px !important;
+        gap: 0 !important;
+        min-height: 0 !important;
+    }
+
+    .academic-static-card .academic-card-header {
+        margin-bottom: 8px !important;
+        gap: 8px !important;
+    }
+
+    .academic-card-icon {
+        width: 30px !important;
+        height: 30px !important;
+        font-size: 0.85rem !important;
+        border-radius: 8px !important;
+        flex-shrink: 0;
+    }
+
+    .academic-static-card .academic-duration {
+        font-size: 0.68rem !important;
+        padding: 3px 8px !important;
+    }
+
+    .academic-static-card .academic-degree {
+        font-size: 0.94rem !important;
+        line-height: 1.28 !important;
+        margin-bottom: 4px !important;
+    }
+
+    .academic-static-card .academic-institution {
+        font-size: 0.78rem !important;
+        line-height: 1.32 !important;
+        margin-bottom: 6px !important;
+    }
+
+    .academic-static-card .academic-specialization {
+        font-size: 0.75rem !important;
+        margin-bottom: 6px !important;
+        line-height: 1.3 !important;
+    }
+
+    .academic-static-card .academic-description {
+        font-size: 0.76rem !important;
+        line-height: 1.4 !important;
+        margin-bottom: 8px !important;
+    }
+
+    .academic-card-footer {
+        padding-top: 8px !important;
+        margin-top: 2px !important;
+    }
+
+    .academic-static-card .academic-grade-badge {
+        font-size: 0.72rem !important;
+        padding: 3px 9px !important;
+    }
+}
+
+/* ============================================================================
+   RESPONSIVE TECHNICAL SKILLS: DESKTOP SINGLE-COLUMN & MOBILE ACCORDION
+   ============================================================================ */
+.skills-desktop-view {
+    display: grid;
+}
+
+.skills-mobile-accordion {
+    display: none;
+}
+
+/* Desktop / Laptop (>= 768px): strictly ONE subskill per row vertically */
+@media (min-width: 768px) {
+    .skills-two-panel.skills-emerge-stage.skills-desktop-view {
+        display: grid !important;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        gap: 20px;
+        align-items: start;
+    }
+
+    .skills-two-panel.skills-emerge-stage .skills-details-list.skills-vertical-list {
+        display: flex !important;
+        flex-direction: column !important;
+        grid-template-columns: none !important;
+        gap: 9px !important;
+        width: 100%;
+    }
+
+    .skills-two-panel.skills-emerge-stage .skills-details-list.skills-vertical-list .skills-detail-item.skills-vertical-row {
+        width: 100% !important;
+        box-sizing: border-box;
+        padding: 11px 14px;
+        min-height: 44px;
+        border-radius: 10px;
+        background: #141418;
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        justify-content: flex-start !important;
+        gap: 12px;
+        animation: skillEmergeFromButton 0.44s cubic-bezier(0.2, 0.88, 0.3, 1) both;
+        animation-delay: calc(var(--skill-index, 0) * 60ms);
+    }
+
+    .skills-two-panel.skills-emerge-stage .skills-details-list.skills-vertical-list .skills-detail-item.skills-vertical-row:hover {
+        border-color: rgba(255, 219, 112, 0.42);
+        background: #1a1a21;
+    }
+
+    .skills-two-panel.skills-emerge-stage .skills-details-list.skills-vertical-list .skills-detail-item-icon {
+        width: 24px;
+        height: 24px;
+        border-radius: 6px;
+        background: rgba(255, 219, 112, 0.1);
+        border: 1px solid rgba(255, 219, 112, 0.2);
+        font-size: 0.9rem;
+    }
+
+    .skills-two-panel.skills-emerge-stage .skills-details-list.skills-vertical-list .skills-detail-item-name {
+        font-size: 0.9rem;
+        font-weight: 550;
+        color: #f4f4f5;
+    }
+}
+
+/* Mobile (< 768px): full-width expandable accordion with 2/3/4-column subgrid */
+@media (max-width: 767px) {
+    .skills-desktop-view {
+        display: none !important;
+    }
+
+    .skills-mobile-accordion {
+        display: flex !important;
+        flex-direction: column;
+        gap: 8px;
+        margin-top: 14px;
+        width: 100%;
+        box-sizing: border-box;
+    }
+
+    .skills-accordion-item {
+        width: 100%;
+        border-radius: 12px;
+        background: #1a1a1f;
+        border: 1px solid rgba(255, 255, 255, 0.09);
+        overflow: hidden;
+        transition: border-color 0.2s ease, background 0.2s ease;
+    }
+
+    .skills-accordion-item.is-expanded {
+        border-color: rgba(255, 219, 112, 0.55);
+        background: #1e1e24;
+    }
+
+    .skills-accordion-trigger {
+        width: 100%;
+        display: flex !important;
+        flex-direction: row !important;
+        flex-wrap: nowrap !important;
+        align-items: center !important;
+        gap: 10px;
+        padding: 12px 14px;
+        background: transparent;
+        border: none;
+        color: #f4f4f5;
+        text-align: left;
+        cursor: pointer;
+        box-sizing: border-box;
+        min-height: 46px;
+    }
+
+    .skills-accordion-trigger .skills-cat-serial {
+        display: inline-flex !important;
+        align-items: center;
+        justify-content: center;
+        min-width: 24px;
+        font-family: 'JetBrains Mono', ui-monospace, monospace;
+        font-size: 0.72rem;
+        font-weight: 700;
+        color: #ffdb70;
+        opacity: 0.92;
+        flex-shrink: 0;
+    }
+
+    .skills-accordion-trigger .skills-cat-icon {
+        display: inline-flex !important;
+        align-items: center;
+        justify-content: center;
+        width: 22px;
+        height: 22px;
+        color: #ffdb70;
+        font-size: 0.92rem;
+        flex-shrink: 0;
+    }
+
+    .skills-accordion-trigger .skills-cat-name {
+        flex: 1 1 auto;
+        min-width: 0;
+        font-size: 0.88rem;
+        font-weight: 600;
+        color: #f4f4f5;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .skills-accordion-arrow {
+        display: inline-flex !important;
+        align-items: center;
+        justify-content: center;
+        font-size: 0.75rem;
+        color: #a1a1aa;
+        flex-shrink: 0;
+        transition: transform 0.24s ease, color 0.2s ease;
+    }
+
+    .skills-accordion-item.is-expanded .skills-accordion-arrow {
+        transform: rotate(90deg);
+        color: #ffdb70;
+    }
+
+    .skills-accordion-collapse {
+        display: grid;
+        grid-template-rows: 0fr;
+        transition: grid-template-rows 0.28s ease;
+    }
+
+    .skills-accordion-item.is-expanded .skills-accordion-collapse {
+        grid-template-rows: 1fr;
+    }
+
+    .skills-accordion-collapse-inner {
+        overflow: hidden;
+    }
+
+    .skills-mobile-subgrid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+        padding: 10px 12px 12px 12px;
+        border-top: 1px solid rgba(255, 255, 255, 0.06);
+        box-sizing: border-box;
+    }
+
+    .skills-mobile-badge {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        padding: 10px 6px;
+        border-radius: 10px;
+        background: #131317;
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        color: #f4f4f5;
+        text-align: center;
+        min-width: 0;
+        box-sizing: border-box;
+    }
+
+    .skills-mobile-badge .skills-detail-item-icon {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        color: #ffdb70;
+        font-size: 1rem;
+    }
+
+    .skills-mobile-badge-name {
+        font-size: 0.74rem;
+        font-weight: 500;
+        line-height: 1.25;
+        color: #e4e4e7;
+        word-break: break-word;
+    }
+}
+
+@media (min-width: 440px) and (max-width: 599px) {
+    .skills-mobile-subgrid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+
+@media (min-width: 600px) and (max-width: 767px) {
+    .skills-mobile-subgrid {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .skills-two-panel.skills-emerge-stage .skills-details-list.skills-vertical-list .skills-detail-item.skills-vertical-row,
+    .skills-accordion-collapse,
+    .skills-accordion-arrow,
+    .contact-float-bubble,
+    .contact-float-dot {
+        animation: none !important;
+        transition: none !important;
+    }
+}
+
+/* ============================================================================
+   QUICK IMAGE OVERLAY: ZOOM CONTROLS TOOLBAR
+   ============================================================================ */
+.quick-image-zoom-controls {
+    position: fixed;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 10px;
+    border-radius: 999px;
+    background: rgba(18, 18, 22, 0.88);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    z-index: 10002;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55);
+}
+
+.quick-zoom-btn,
+.quick-zoom-reset {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 30px;
+    min-width: 30px;
+    padding: 0 8px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: rgba(255, 255, 255, 0.06);
+    color: #f4f4f5;
+    font-size: 0.78rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+
+.quick-zoom-btn:hover:not(:disabled),
+.quick-zoom-reset:hover:not(:disabled) {
+    background: rgba(255, 219, 112, 0.18);
+    border-color: rgba(255, 219, 112, 0.55);
+    color: #ffdb70;
+}
+
+.quick-zoom-btn:disabled,
+.quick-zoom-reset:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+}
+
+.quick-zoom-level {
+    min-width: 44px;
+    text-align: center;
+    font-family: 'JetBrains Mono', ui-monospace, monospace;
+    font-size: 0.76rem;
+    font-weight: 600;
+    color: #ffdb70;
+    user-select: none;
+}
+
+.quick-zoom-reset {
+    padding: 0 11px;
+    margin-left: 2px;
+}
+
+@media (max-width: 520px) {
+    .quick-image-zoom-controls {
+        bottom: 14px;
+        gap: 4px;
+        padding: 5px 8px;
+    }
+
+    .quick-zoom-btn,
+    .quick-zoom-reset {
+        height: 28px;
+        min-width: 28px;
+        font-size: 0.74rem;
+    }
+}
+

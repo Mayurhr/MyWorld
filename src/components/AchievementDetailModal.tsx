@@ -30,12 +30,15 @@ export const AchievementDetailModal: React.FC<AchievementDetailModalProps> = ({
   onOpenPdf,
 }) => {
   const [spotlightPhoto, setSpotlightPhoto] = useState<string | null>(null);
+  const [previewFailed, setPreviewFailed] = useState<boolean>(false);
 
   useEffect(() => {
     if (!isOpen) {
       setSpotlightPhoto(null);
+      setPreviewFailed(false);
       return;
     }
+    setPreviewFailed(false);
 
     document.body.classList.add('modal-open');
 
@@ -146,9 +149,15 @@ export const AchievementDetailModal: React.FC<AchievementDetailModalProps> = ({
   const marqueeDuration = Math.max(eventPhotos.length * 6, 18);
 
   const handleOpenPreview = () => {
+    // Always open the unified full-size image viewer for certificates & publications when an image preview is available
+    const firstMedia = allMediaItems[0] || '';
+    if (!previewFailed && firstMedia) {
+      onOpenQuickOverlay(allMediaItems, 0);
+      return;
+    }
     if (isPdfCertificate(certificate.driveLink) && onOpenPdf) {
       onOpenPdf(certificate);
-    } else {
+    } else if (firstMedia) {
       onOpenQuickOverlay(allMediaItems, 0);
     }
   };
@@ -205,32 +214,43 @@ export const AchievementDetailModal: React.FC<AchievementDetailModalProps> = ({
                 wrapperClassName="achievement-cert-img-wrapper"
                 size={1600}
                 isPublication={isPub}
-                fitMode={isPub || isPdfCertificate(certificate.driveLink) ? 'contain' : 'contain'}
+                fitMode="contain"
+                onStatusChange={(status) => setPreviewFailed(status === 'error')}
                 onClick={handleOpenPreview}
               />
 
               <button
                 type="button"
                 className="achievement-enlarge-btn"
-                aria-label={
-                  isPdfCertificate(certificate.driveLink)
-                    ? `Open document preview for ${certificate.title}`
-                    : `Expand ${certificate.title}`
-                }
+                aria-label={`Zoom and view full image for ${certificate.title}`}
                 onClick={(e) => {
                   e.stopPropagation();
                   handleOpenPreview();
                 }}
               >
-                <i
-                  className={
-                    isPdfCertificate(certificate.driveLink)
-                      ? 'fas fa-search-plus'
-                      : 'fas fa-expand'
-                  }
-                ></i>
+                <i className="fas fa-expand" aria-hidden="true"></i>
               </button>
             </div>
+
+            {previewFailed && certificate.driveLink && (
+              <div
+                style={{
+                  marginTop: '10px',
+                  textAlign: 'center',
+                }}
+              >
+                <a
+                  href={certificate.driveLink}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="achievement-link-btn"
+                  style={{ display: 'inline-flex', fontSize: '0.8rem', padding: '7px 14px' }}
+                >
+                  <i className="fas fa-external-link-alt" aria-hidden="true"></i>
+                  <span>Open Original Document</span>
+                </a>
+              </div>
+            )}
 
             {/* Event Photos Section (only shown when photos exist) */}
             {hasEventPhotos && (

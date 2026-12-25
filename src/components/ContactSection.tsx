@@ -410,7 +410,23 @@ export const ContactSection: React.FC = () => {
             role="region"
             aria-label="Conversation prompts and social links"
           >
-            <div>
+            {/* Subtle decorative floating conversation icons */}
+            <div className="contact-floating-decor" aria-hidden="true">
+              <span className="contact-float-bubble bubble-a">
+                <i className="fas fa-comment-dots"></i>
+              </span>
+              <span className="contact-float-bubble bubble-b">
+                <i className="fas fa-paper-plane"></i>
+              </span>
+              <span className="contact-float-bubble bubble-c">
+                <i className="fas fa-envelope"></i>
+              </span>
+              <span className="contact-float-dot dot-a"></span>
+              <span className="contact-float-dot dot-b"></span>
+              <span className="contact-float-dot dot-c"></span>
+            </div>
+
+            <div className="contact-prompts-content">
               <div className="contact-prompts-header">
                 <span className="contact-prompts-dot" aria-hidden="true"></span>
                 <h3 className="contact-prompts-heading">Have something in mind?</h3>

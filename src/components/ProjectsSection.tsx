@@ -3,6 +3,8 @@ import { useProjects } from '../hooks/useProjects';
 import { analytics } from '../services/analytics';
 import { Project } from '../types';
 import { getLinkIconClass, isVideoLinkUrl, resolveProjectLinks } from '../utils/links';
+import { isGoogleDriveUrl } from '../utils/drive';
+import { DriveImage } from './DriveImage';
 
 interface ProjectsSectionProps {
   onOpenVideo: (videoSrc: string, title: string) => void;
@@ -79,7 +81,43 @@ export const ProjectsSection: React.FC<ProjectsSectionProps> = ({ onOpenVideo })
                   }}
                 >
                   <div className="project-image">
-                    <img src={project.image} alt={project.title} loading="lazy" />
+                    {project.image && project.image.trim() ? (
+                      isGoogleDriveUrl(project.image) ? (
+                        <DriveImage
+                          driveUrl={project.image}
+                          alt={project.title}
+                          size={1000}
+                          wrapperClassName="w-full h-full"
+                        />
+                      ) : (
+                        <img src={project.image} alt={project.title} loading="lazy" />
+                      )
+                    ) : (
+                      <div
+                        style={{
+                          width: '100%',
+                          height: '100%',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: '8px',
+                          background: 'linear-gradient(145deg, #1b1d24 0%, #14161b 60%, #1f1a10 100%)',
+                          color: 'var(--orange-yellow-crayola, #ffdb70)',
+                          padding: '16px',
+                          textAlign: 'center',
+                        }}
+                      >
+                        <i
+                          className={project.category === 'ai' ? 'fas fa-robot' : 'fas fa-code'}
+                          style={{ fontSize: '2rem', opacity: 0.85 }}
+                          aria-hidden="true"
+                        ></i>
+                        <span style={{ fontSize: '0.78rem', color: '#d4d4d8', fontWeight: 500 }}>
+                          Preview pending Google Drive link
+                        </span>
+                      </div>
+                    )}
                     <span className="project-category-badge">
                       {project.category === 'ai' ? 'AI' : 'WEB'}
                     </span>
@@ -224,7 +262,43 @@ export const ProjectsSection: React.FC<ProjectsSectionProps> = ({ onOpenVideo })
             </button>
 
             <div className="project-detail-banner">
-              <img src={selectedProject.image} alt={selectedProject.title} />
+              {selectedProject.image && selectedProject.image.trim() ? (
+                isGoogleDriveUrl(selectedProject.image) ? (
+                  <DriveImage
+                    driveUrl={selectedProject.image}
+                    alt={selectedProject.title}
+                    size={1600}
+                    wrapperClassName="w-full h-full"
+                  />
+                ) : (
+                  <img src={selectedProject.image} alt={selectedProject.title} />
+                )
+              ) : (
+                <div
+                  style={{
+                    width: '100%',
+                    height: '100%',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '10px',
+                    background: 'linear-gradient(145deg, #1b1d24 0%, #14161b 60%, #1f1a10 100%)',
+                    color: 'var(--orange-yellow-crayola, #ffdb70)',
+                    padding: '24px',
+                    textAlign: 'center',
+                  }}
+                >
+                  <i
+                    className={selectedProject.category === 'ai' ? 'fas fa-robot' : 'fas fa-code'}
+                    style={{ fontSize: '2.5rem', opacity: 0.85 }}
+                    aria-hidden="true"
+                  ></i>
+                  <span style={{ fontSize: '0.88rem', color: '#d4d4d8', fontWeight: 500 }}>
+                    Project preview image can be added via Google Drive link in Admin
+                  </span>
+                </div>
+              )}
               <span className="project-detail-category-badge">
                 {selectedProject.category.toUpperCase()}
               </span>

@@ -95,7 +95,7 @@ ${isRecruiterMode ? '### RECRUITER MODE ACTIVE: Provide clear, high-impact execu
 ### ABOUT MAYUR
 - Name: ${profile.name}
 - Headline Tagline: ${profile.tagline.replace(/^["“]+|["”]+$/g, '')}
-- Location: Honnali, Davanagere, Karnataka, India
+- Location: Shimoga, Karnataka, India
 - Bio: ${profile.aboutParagraphs.join(' ')}
 
 ### QUALIFICATIONS & EDUCATION (Section ID: #resume)
@@ -613,7 +613,7 @@ Notable recognitions include participating in prestigious hackathons, building i
 You can reach Mayur directly through any of the following channels:
 
 - **Email**: [mayurhr57@gmail.com](mailto:mayurhr57@gmail.com)
-- **Location**: Honnali, Davanagere, Karnataka, India
+- **Location**: Shimoga, Karnataka, India
 - **GitHub**: [github.com/Mayurhr](https://github.com/Mayurhr)
 - **LinkedIn**: [LinkedIn Profile](https://www.linkedin.com/in/mayur-hr-2507962ba?utm_source=share_via&utm_content=profile&utm_medium=member_android)
 

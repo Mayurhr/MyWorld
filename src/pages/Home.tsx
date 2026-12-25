@@ -22,6 +22,7 @@ import { PdfModal } from '../components/PdfModal';
 import { MayuAiAssistant } from '../components/MayuAiAssistant';
 import { initEngagementTracker, analytics } from '../services/analytics';
 import { useSectionAnalytics } from '../hooks/useSectionAnalytics';
+import { startLiveFirestoreSync } from '../services/liveFirestoreSync';
 
 export const Home: React.FC = () => {
   const navigate = useNavigate();
@@ -40,7 +41,11 @@ export const Home: React.FC = () => {
   // Initialize real analytics engagement tracking & section observer
   useEffect(() => {
     const cleanup = initEngagementTracker();
-    return cleanup;
+    const stopLiveSync = startLiveFirestoreSync();
+    return () => {
+      cleanup();
+      stopLiveSync();
+    };
   }, []);
 
   useSectionAnalytics(['about', 'education', 'skills', 'experience', 'certificates', 'projects', 'contact']);

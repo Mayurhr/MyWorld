@@ -8,7 +8,7 @@ export const AboutSection: React.FC = () => {
     profile?.aboutParagraphs && profile.aboutParagraphs.length > 0
       ? profile.aboutParagraphs
       : [
-          "I'm a Web Developer from Honnali, Davanagere, passionate about creating functional and user-friendly websites. I enjoy turning ideas into reality through clean code and intuitive designs.",
+          "I'm a Web Developer from Shimoga, passionate about creating functional and user-friendly websites. I enjoy turning ideas into reality through clean code and intuitive designs.",
           "My focus is on building responsive websites that deliver great user experiences. I pay attention to details and ensure my work meets both technical requirements and design standards.",
         ];
 

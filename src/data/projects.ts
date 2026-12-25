@@ -7,7 +7,7 @@ export const projects: Project[] = [
       'An AI-powered travel planning platform that helps users plan and manage complete trips through intelligent itinerary generation, travel recommendations, budget management, and an AI travel assistant. It combines AI agent orchestration with travel-related services to create a comprehensive travel-planning experience.',
     cardDescription:
       'An AI-powered travel planning platform that creates personalized itineraries, helps explore destinations and simplifies trip planning.',
-    image: '/assest/projects/smart_ai_travel_planner.jpg',
+    image: '',
     category: 'ai',
     cardTech: ['React', 'TypeScript', 'Node.js', 'Gemini AI'],
     tech: [

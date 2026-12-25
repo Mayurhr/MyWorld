@@ -1,12 +1,20 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   getProjects,
   saveProject,
   deleteProject,
+  isFirestoreCloudConnected,
   ProjectItem,
 } from '../../services/portfolioService';
 import { DynamicLinksEditor } from '../../components/admin/DynamicLinksEditor';
 import { getEditableProjectLinks, sanitizeLinkUrl } from '../../utils/links';
+import {
+  checkGoogleDriveAccessibility,
+  getGoogleDriveFileId,
+  getGoogleDriveUrlValidation,
+  getGoogleDriveImageUrl,
+  DriveAccessibilityCheck,
+} from '../../utils/drive';
 
 export const AdminProjects: React.FC = () => {
   const [projects, setProjects] = useState<ProjectItem[]>([]);
@@ -20,9 +28,18 @@ export const AdminProjects: React.FC = () => {
   const [techInput, setTechInput] = useState<string>('');
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [actionSuccess, setActionSuccess] = useState<string | null>(null);
+  const [checkingDrive, setCheckingDrive] = useState<boolean>(false);
+  const [driveCheck, setDriveCheck] = useState<DriveAccessibilityCheck | null>(null);
+  const [thumbError, setThumbError] = useState<boolean>(false);
 
   // Delete confirmation
   const [deleteTarget, setDeleteTarget] = useState<ProjectItem | null>(null);
+
+  const imageUrlValidation = useMemo(
+    () => getGoogleDriveUrlValidation(editingProject?.image || ''),
+    [editingProject?.image]
+  );
 
   const loadAllProjects = async () => {
     try {
@@ -57,6 +74,8 @@ export const AdminProjects: React.FC = () => {
     });
     setOriginalImageUrl('');
     setTechInput('');
+    setDriveCheck(null);
+    setThumbError(false);
     setActionError(null);
     setIsFormOpen(true);
   };
@@ -68,6 +87,8 @@ export const AdminProjects: React.FC = () => {
     });
     setOriginalImageUrl(project.image || '');
     setTechInput('');
+    setDriveCheck(null);
+    setThumbError(false);
     setActionError(null);
     setIsFormOpen(true);
   };
@@ -107,11 +128,15 @@ export const AdminProjects: React.FC = () => {
     try {
       setActionError(null);
       setIsSaving(true);
+      const driveFileId = getGoogleDriveFileId(imageTrimmed);
+      const normalizedImage = driveFileId
+        ? getGoogleDriveImageUrl(imageTrimmed, 1200)
+        : imageTrimmed;
       await saveProject({
         ...editingProject,
-        image: imageTrimmed,
-        publicId: imageUnchanged ? editingProject.publicId : undefined,
-        cloudinaryResourceType: imageUnchanged ? editingProject.cloudinaryResourceType : undefined,
+        image: normalizedImage,
+        publicId: undefined,
+        cloudinaryResourceType: undefined,
         storagePath: imageUnchanged ? editingProject.storagePath : undefined,
         links: cleanedLinks,
         // Clear legacy fixed fields so removed links do not reappear from fallbacks
@@ -119,13 +144,41 @@ export const AdminProjects: React.FC = () => {
         demo: '',
         videoDemo: '',
       });
+      const savedToCloud = isFirestoreCloudConnected();
       setIsFormOpen(false);
       setEditingProject(null);
+      setDriveCheck(null);
       await loadAllProjects();
+      setActionSuccess(
+        `${editingProject.id ? 'Project updated' : 'Project added'} (${
+          savedToCloud ? 'saved to Cloud Firestore' : 'saved locally — connect Google to persist across redeploys'
+        }).`
+      );
+      setTimeout(() => setActionSuccess(null), 5000);
     } catch (err: any) {
       setActionError(`Failed to save project: ${err.message}`);
     } finally {
       setIsSaving(false);
+    }
+  };
+
+  const handleCheckDriveAccess = async () => {
+    const rawUrl = editingProject?.image?.trim() || '';
+    if (!rawUrl) return;
+    setCheckingDrive(true);
+    setActionError(null);
+    try {
+      const token = sessionStorage.getItem('admin_session_token');
+      const result = await checkGoogleDriveAccessibility(
+        rawUrl,
+        token ? `Bearer ${token}` : undefined
+      );
+      setDriveCheck(result);
+      if (result.accessible) setThumbError(false);
+    } catch (err: any) {
+      setActionError(err?.message || 'Could not validate Google Drive link.');
+    } finally {
+      setCheckingDrive(false);
     }
   };
 
@@ -221,6 +274,33 @@ export const AdminProjects: React.FC = () => {
           <span>Add New Project</span>
         </button>
       </div>
+
+      {actionSuccess && (
+        <div
+          role="status"
+          style={{
+            padding: '12px 16px',
+            marginBottom: '18px',
+            borderRadius: '10px',
+            backgroundColor: 'rgba(16, 185, 129, 0.14)',
+            border: '1px solid rgba(16, 185, 129, 0.35)',
+            color: '#6ee7b7',
+            fontSize: '0.86rem',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+          }}
+        >
+          <span>{actionSuccess}</span>
+          <button
+            type="button"
+            onClick={() => setActionSuccess(null)}
+            style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer' }}
+          >
+            ✕
+          </button>
+        </div>
+      )}
 
       {actionError && (
         <div
@@ -598,17 +678,18 @@ export const AdminProjects: React.FC = () => {
                 />
               </div>
 
-              {/* Project Image / Thumbnail URL with Live Preview */}
+              {/* Project Image / Thumbnail URL (Google Drive Sharing Link Only) */}
               <div>
                 <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 500, color: '#d4d4d8', marginBottom: '6px' }}>
-                  Project Image / Thumbnail URL
+                  Project Thumbnail (Google Drive Sharing Link)
                 </label>
-                <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
-                  {editingProject.image && (
+                <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
+                  {editingProject.image?.trim() && !thumbError && !(driveCheck && driveCheck.isPrivate) && (
                     <img
-                      src={editingProject.image}
+                      src={getGoogleDriveImageUrl(editingProject.image, 400)}
                       alt="Project thumbnail preview"
                       referrerPolicy="no-referrer"
+                      onError={() => setThumbError(true)}
                       style={{
                         width: '72px',
                         height: '52px',
@@ -623,19 +704,62 @@ export const AdminProjects: React.FC = () => {
                   <input
                     type="text"
                     value={editingProject.image || ''}
-                    onChange={(e) => setEditingProject({ ...editingProject, image: e.target.value })}
-                    placeholder="https://... or /assets/projects/..."
+                    onChange={(e) => {
+                      setDriveCheck(null);
+                      setThumbError(false);
+                      setEditingProject({ ...editingProject, image: e.target.value });
+                    }}
+                    placeholder="https://drive.google.com/file/d/FILE_ID/view?usp=sharing"
                     style={{
-                      flex: 1,
+                      flex: '1 1 220px',
                       padding: '10px 14px',
                       backgroundColor: '#121214',
-                      border: '1px solid #3f3f46',
+                      border: editingProject.image?.trim() && !imageUrlValidation.valid ? '1px solid #ef4444' : '1px solid #3f3f46',
                       borderRadius: '8px',
                       color: '#fff',
                       outline: 'none',
                     }}
                   />
+                  {imageUrlValidation.isGoogleDrive && imageUrlValidation.valid && (
+                    <button
+                      type="button"
+                      onClick={handleCheckDriveAccess}
+                      disabled={checkingDrive}
+                      style={{
+                        padding: '10px 13px',
+                        borderRadius: '8px',
+                        border: '1px solid rgba(59, 130, 246, 0.5)',
+                        backgroundColor: 'rgba(37, 99, 235, 0.16)',
+                        color: '#93c5fd',
+                        fontSize: '0.78rem',
+                        fontWeight: 600,
+                        cursor: checkingDrive ? 'not-allowed' : 'pointer',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {checkingDrive ? 'Checking...' : 'Check Public Access'}
+                    </button>
+                  )}
                 </div>
+                <div style={{ marginTop: '5px', fontSize: '0.73rem', color: '#a1a1aa' }}>
+                  Share the image on Google Drive as <strong style={{ color: '#e4e4e7' }}>Anyone with the link – Viewer</strong>.
+                  {imageUrlValidation.fileId && (
+                    <span style={{ marginLeft: '8px', color: '#93c5fd', fontFamily: 'monospace' }}>
+                      File ID: {imageUrlValidation.fileId}
+                    </span>
+                  )}
+                </div>
+                {(thumbError || (driveCheck && !driveCheck.accessible)) && (
+                  <div style={{ marginTop: '6px', padding: '8px 10px', borderRadius: '8px', fontSize: '0.76rem', color: '#fcd34d', backgroundColor: 'rgba(245, 158, 11, 0.12)', border: '1px solid rgba(245, 158, 11, 0.35)' }}>
+                    {driveCheck?.warning ||
+                      'Could not load preview. Confirm the Google Drive file is shared as "Anyone with the link – Viewer".'}
+                  </div>
+                )}
+                {driveCheck && driveCheck.accessible && (
+                  <div style={{ marginTop: '6px', padding: '8px 10px', borderRadius: '8px', fontSize: '0.76rem', color: '#6ee7b7', backgroundColor: 'rgba(16, 185, 129, 0.12)', border: '1px solid rgba(16, 185, 129, 0.35)' }}>
+                    Public access verified ({driveCheck.fileKind.toUpperCase()}). Preview is ready.
+                  </div>
+                )}
               </div>
 
               {/* Flexible Project Links */}

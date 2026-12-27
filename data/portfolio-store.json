@@ -182,7 +182,7 @@
   "certificates": [
     {
       "id": "cert_pub_dvc_hbrp_2027",
-      "title": "Research Paper Publication – Digital Vision Companion",
+      "title": "Digital Vision Companion: A Browser-Based AI Assistive Vision System for Object Detection, Text Reading and Audio Guidance for Visually Impaired Users",
       "issuer": "HBRP Publication Pvt. Ltd.",
       "year": "2027",
       "category": "Research Publication",
@@ -210,7 +210,7 @@
       "status": "published",
       "order": 1,
       "createdAt": "2026-12-24T12:24:13.970Z",
-      "updatedAt": "2026-12-24T13:07:54.771Z",
+      "updatedAt": "2026-12-27T07:30:11.342Z",
       "thumbnailUrl": "",
       "links": [
         {
@@ -1133,11 +1133,10 @@
     "id": "main",
     "resumePdfUrl": "",
     "downloadUrl": "",
-    "status": "published",
-    "updatedAt": "2026-11-15T11:13:09.985Z",
-    "fileName": "Mayur_HR_resume.pdf"
+    "fileName": "Mayur_HR_resume.pdf",
+    "status": "published"
   },
-  "lastUpdated": "2026-12-25T10:19:11.381Z",
+  "lastUpdated": "2026-12-27T07:30:22.707Z",
   "qualifications": [
     {
       "id": "qual_001",
@@ -4849,6 +4848,18 @@
       "deviceCategory": "desktop",
       "referrer": "aistudio.google.com",
       "engagementSeconds": 30,
+      "metadata": {},
+      "isTest": false
+    },
+    {
+      "id": "evt_1798356565077_yuboe7",
+      "eventType": "engagement_heartbeat",
+      "visitorId": "vid_my1grwut_5kowam2v",
+      "sessionId": "sid_my5in796_6e3ag0t8",
+      "timestamp": "2026-12-27T07:29:25.077Z",
+      "deviceCategory": "desktop",
+      "referrer": "aistudio.google.com",
+      "engagementSeconds": 18,
       "metadata": {},
       "isTest": false
     }

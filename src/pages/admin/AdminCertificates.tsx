@@ -110,6 +110,7 @@ export const AdminCertificates: React.FC = () => {
     setEventPhotoInput('');
     setShowAdvanced(false);
     setThumbStatus('idle');
+    setDriveCheck(null);
     setActionError(null);
     setIsFormOpen(true);
   };
@@ -136,6 +137,7 @@ export const AdminCertificates: React.FC = () => {
     setEventPhotoInput('');
     setShowAdvanced(isPublicationCertificate(cert));
     setThumbStatus('idle');
+    setDriveCheck(null);
     setActionError(null);
     setIsFormOpen(true);
   };

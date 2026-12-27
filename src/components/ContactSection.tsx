@@ -48,8 +48,9 @@ export const ContactSection: React.FC = () => {
   const customSubjectRef = useRef<HTMLInputElement>(null);
 
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
-  const [submissionStatus, setSubmissionStatus] = useState<'idle' | 'success' | 'error'>('idle');
+  const [submissionStatus, setSubmissionStatus] = useState<'idle' | 'success' | 'warning' | 'error'>('idle');
   const [feedbackMessage, setFeedbackMessage] = useState<string>('');
+  const [showDirectMailFallback, setShowDirectMailFallback] = useState<boolean>(false);
   const lastSubmittedSignatureRef = React.useRef<{ signature: string; at: number } | null>(null);
   const submitLockRef = React.useRef<boolean>(false);
 
@@ -105,16 +106,13 @@ export const ContactSection: React.FC = () => {
       return;
     }
 
-    const trimmedSubject = formData.subject.trim();
-    if (!trimmedSubject || trimmedSubject.length < 2) {
+    const rawSubject = formData.subject.trim();
+    if (selectedChip === 'Other' && rawSubject && rawSubject.length < 2) {
       setSubmissionStatus('error');
-      setFeedbackMessage(
-        selectedChip === 'Other'
-          ? 'Please enter your custom subject.'
-          : 'Please choose a subject topic or select Other to write your own.'
-      );
+      setFeedbackMessage('Custom subject must be at least 2 characters, or choose another topic.');
       return;
     }
+    const trimmedSubject = rawSubject || 'General Portfolio Inquiry';
 
     const trimmedMessage = formData.message.trim();
     if (!trimmedMessage || trimmedMessage.length < 5) {
@@ -139,6 +137,7 @@ export const ContactSection: React.FC = () => {
       setIsSubmitting(true);
       setSubmissionStatus('idle');
       setFeedbackMessage('');
+      setShowDirectMailFallback(false);
 
       const res = await fetch('/api/public/contact', {
         method: 'POST',
@@ -152,35 +151,45 @@ export const ContactSection: React.FC = () => {
         }),
       });
 
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
 
       if (!res.ok || !data.success) {
         throw new Error(data.error || 'Failed to submit message. Please try again.');
       }
 
       lastSubmittedSignatureRef.current = { signature: currentSignature, at: Date.now() };
-      setSubmissionStatus('success');
-      if (data.emailSent === true || data.emailStatus === 'sent') {
+      const emailConfirmed = data.emailSent === true || data.emailStatus === 'sent';
+      if (emailConfirmed) {
+        setSubmissionStatus('success');
         setFeedbackMessage(
-          data.message || 'Thank you for reaching out! Your message has been saved and emailed.'
+          data.message ||
+            'Your message has been delivered to mayurhr57@gmail.com and saved in Mayur\'s inbox.'
         );
+        setShowDirectMailFallback(false);
+        analytics.trackContactSubmit('success', trimmedSubject);
+        setFormData({ name: '', email: '', subject: '', message: '', hp_website: '' });
+        setSelectedChip('');
       } else if (data.emailStatus === 'failed') {
+        setSubmissionStatus('warning');
         setFeedbackMessage(
           data.message ||
-            'Your message was saved in my inbox, though the email notification could not be sent right now.'
+            'Your message was saved in the Admin inbox, but email delivery failed right now. Please try emailing Mayur directly below.'
         );
+        setShowDirectMailFallback(true);
+        analytics.trackContactSubmit('error', trimmedSubject);
       } else {
+        setSubmissionStatus('warning');
         setFeedbackMessage(
           data.message ||
-            'Thank you for reaching out! Your message has been saved in my inbox.'
+            'Your message was saved in the Admin inbox, but server email delivery is not configured yet. You can also send it directly via email below.'
         );
+        setShowDirectMailFallback(true);
+        analytics.trackContactSubmit('error', trimmedSubject);
       }
-      analytics.trackContactSubmit('success', trimmedSubject);
-      setFormData({ name: '', email: '', subject: '', message: '', hp_website: '' });
-      setSelectedChip('');
     } catch (err: any) {
       setSubmissionStatus('error');
       setFeedbackMessage(err.message || 'An error occurred while sending. Please try again.');
+      setShowDirectMailFallback(true);
       analytics.trackContactSubmit('error', trimmedSubject);
     } finally {
       submitLockRef.current = false;
@@ -304,7 +313,7 @@ export const ContactSection: React.FC = () => {
               {/* Subject Chips */}
               <div>
                 <span className="contact-compact-label">
-                  Subject <span className="contact-req">*</span>
+                  Subject <span style={{ color: 'var(--light-gray-70)', fontWeight: 400, fontSize: '0.78rem' }}>(optional)</span>
                 </span>
 
                 <div
@@ -338,10 +347,9 @@ export const ContactSection: React.FC = () => {
                     ref={customSubjectRef}
                     id="contact-subject"
                     type="text"
-                    required
                     value={formData.subject}
                     onChange={(e) => setFormData({ ...formData, subject: e.target.value })}
-                    placeholder="Type your custom subject..."
+                    placeholder="Type your custom subject (optional)..."
                     className="contact-compact-input"
                     style={{ marginTop: '8px' }}
                     aria-label="Custom subject"
@@ -390,16 +398,45 @@ export const ContactSection: React.FC = () => {
             {/* Feedback Banner */}
             {submissionStatus !== 'idle' && (
               <div
-                role={submissionStatus === 'error' ? 'alert' : 'status'}
+                role={submissionStatus === 'success' ? 'status' : 'alert'}
                 className={`contact-feedback-banner ${submissionStatus}`}
+                style={{ flexDirection: 'column', alignItems: 'flex-start', gap: '8px' }}
               >
-                <i
-                  className={
-                    submissionStatus === 'success' ? 'fas fa-check-circle' : 'fas fa-exclamation-triangle'
-                  }
-                  aria-hidden="true"
-                ></i>
-                <span>{feedbackMessage}</span>
+                <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px' }}>
+                  <i
+                    className={
+                      submissionStatus === 'success'
+                        ? 'fas fa-check-circle'
+                        : submissionStatus === 'warning'
+                        ? 'fas fa-exclamation-circle'
+                        : 'fas fa-exclamation-triangle'
+                    }
+                    aria-hidden="true"
+                    style={{ marginTop: '2px', flexShrink: 0 }}
+                  ></i>
+                  <span>{feedbackMessage}</span>
+                </div>
+                {showDirectMailFallback && (
+                  <a
+                    href={`mailto:mayurhr57@gmail.com?subject=${encodeURIComponent(
+                      formData.subject.trim() || 'Portfolio Inquiry'
+                    )}&body=${encodeURIComponent(
+                      `Hi Mayur,\n\nName: ${formData.name.trim()}\nEmail: ${formData.email.trim()}\n\n${formData.message.trim()}`
+                    )}`}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      color: '#ffdb70',
+                      fontSize: '0.8rem',
+                      fontWeight: 600,
+                      textDecoration: 'underline',
+                    }}
+                  >
+                    <i className="fas fa-envelope" aria-hidden="true"></i>
+                    <span>Send directly to mayurhr57@gmail.com</span>
+                  </a>
+                )}
               </div>
             )}
           </div>

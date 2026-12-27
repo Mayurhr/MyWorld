@@ -827,7 +827,7 @@ app.post('/api/public/contact', async (req, res) => {
 
   const cleanName = rawName.trim();
   const cleanEmail = rawEmail.trim();
-  const cleanSubject = rawSubject.trim();
+  const cleanSubject = rawSubject.trim() || 'General Portfolio Inquiry';
   const cleanMessage = String(message || '').trim();
 
   if (!cleanName || cleanName.length < 2 || cleanName.length > 120) {
@@ -841,8 +841,8 @@ app.post('/api/public/contact', async (req, res) => {
     return;
   }
 
-  if (!cleanSubject || cleanSubject.length < 2 || cleanSubject.length > 180) {
-    res.status(400).json({ error: 'Please enter a valid subject (2–180 characters).' });
+  if (cleanSubject.length > 180) {
+    res.status(400).json({ error: 'Subject must be 180 characters or fewer.' });
     return;
   }
 
@@ -926,10 +926,10 @@ app.post('/api/public/contact', async (req, res) => {
 
     const feedback =
       emailResult.status === 'sent'
-        ? `Thank you, ${cleanName}! Your message has been saved and emailed to Mayur.`
+        ? `Thank you, ${cleanName}! Your message has been delivered to mayurhr57@gmail.com and saved in Mayur's inbox.`
         : emailResult.status === 'failed'
-        ? `Thank you, ${cleanName}! Your message was saved in Mayur's inbox, though the email notification could not be sent right now.`
-        : `Thank you, ${cleanName}! Your message has been saved in Mayur's inbox.`;
+        ? `Your message was saved in Mayur's Admin inbox, but email delivery failed right now. Please try emailing mayurhr57@gmail.com directly.`
+        : `Your message was saved in Mayur's Admin inbox, but email delivery is not yet configured on the server. You can email mayurhr57@gmail.com directly below.`;
 
     res.json({
       success: true,

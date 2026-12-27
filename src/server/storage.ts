@@ -423,7 +423,8 @@ const DVC_PUBLICATION_CERT_ID = 'cert_pub_dvc_hbrp_2027';
 function buildDvcPublicationCertificate(order = 1): CertificateItem {
   return {
     id: DVC_PUBLICATION_CERT_ID,
-    title: 'Research Paper Publication – Digital Vision Companion',
+    title:
+      'Digital Vision Companion: A Browser-Based AI Assistive Vision System for Object Detection, Text Reading and Audio Guidance for Visually Impaired Users',
     issuer: 'HBRP Publication Pvt. Ltd.',
     year: '2027',
     category: 'Research Publication',
@@ -621,6 +622,11 @@ function applyContentMigrationsInMemory(
   const dvcCert = store.certificates.find((c) => c.id === DVC_PUBLICATION_CERT_ID);
   if (dvcCert) {
     let dvcChanged = false;
+    if (dvcCert.title === 'Research Paper Publication – Digital Vision Companion') {
+      dvcCert.title =
+        'Digital Vision Companion: A Browser-Based AI Assistive Vision System for Object Detection, Text Reading and Audio Guidance for Visually Impaired Users';
+      dvcChanged = true;
+    }
     if ((dvcCert.driveLink || '').includes('/assets/aistudio/hbrp_publication_')) {
       dvcCert.driveLink = '';
       dvcChanged = true;

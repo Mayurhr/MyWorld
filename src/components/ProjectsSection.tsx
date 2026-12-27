@@ -4,6 +4,7 @@ import { analytics } from '../services/analytics';
 import { Project } from '../types';
 import { getLinkIconClass, isVideoLinkUrl, resolveProjectLinks } from '../utils/links';
 import { isGoogleDriveUrl } from '../utils/drive';
+import { resolveProjectThumbnail } from '../utils/projectMedia';
 import { DriveImage } from './DriveImage';
 
 interface ProjectsSectionProps {
@@ -81,18 +82,26 @@ export const ProjectsSection: React.FC<ProjectsSectionProps> = ({ onOpenVideo })
                   }}
                 >
                   <div className="project-image">
-                    {project.image && project.image.trim() ? (
-                      isGoogleDriveUrl(project.image) ? (
-                        <DriveImage
-                          driveUrl={project.image}
-                          alt={project.title}
-                          size={1000}
-                          wrapperClassName="w-full h-full"
-                        />
-                      ) : (
-                        <img src={project.image} alt={project.title} loading="lazy" />
-                      )
-                    ) : (
+                    {(() => {
+                      const resolvedImage = resolveProjectThumbnail(project);
+                      if (resolvedImage) {
+                        return isGoogleDriveUrl(resolvedImage) ? (
+                          <DriveImage
+                            driveUrl={resolvedImage}
+                            alt={project.title}
+                            size={1000}
+                            wrapperClassName="w-full h-full"
+                          />
+                        ) : (
+                          <img
+                            src={resolvedImage}
+                            alt={project.title}
+                            loading="lazy"
+                            referrerPolicy="no-referrer"
+                          />
+                        );
+                      }
+                      return (
                       <div
                         style={{
                           width: '100%',
@@ -117,7 +126,8 @@ export const ProjectsSection: React.FC<ProjectsSectionProps> = ({ onOpenVideo })
                           Preview pending Google Drive link
                         </span>
                       </div>
-                    )}
+                      );
+                    })()}
                     <span className="project-category-badge">
                       {project.category === 'ai' ? 'AI' : 'WEB'}
                     </span>
@@ -262,18 +272,25 @@ export const ProjectsSection: React.FC<ProjectsSectionProps> = ({ onOpenVideo })
             </button>
 
             <div className="project-detail-banner">
-              {selectedProject.image && selectedProject.image.trim() ? (
-                isGoogleDriveUrl(selectedProject.image) ? (
-                  <DriveImage
-                    driveUrl={selectedProject.image}
-                    alt={selectedProject.title}
-                    size={1600}
-                    wrapperClassName="w-full h-full"
-                  />
-                ) : (
-                  <img src={selectedProject.image} alt={selectedProject.title} />
-                )
-              ) : (
+              {(() => {
+                const resolvedDetailImage = resolveProjectThumbnail(selectedProject);
+                if (resolvedDetailImage) {
+                  return isGoogleDriveUrl(resolvedDetailImage) ? (
+                    <DriveImage
+                      driveUrl={resolvedDetailImage}
+                      alt={selectedProject.title}
+                      size={1600}
+                      wrapperClassName="w-full h-full"
+                    />
+                  ) : (
+                    <img
+                      src={resolvedDetailImage}
+                      alt={selectedProject.title}
+                      referrerPolicy="no-referrer"
+                    />
+                  );
+                }
+                return (
                 <div
                   style={{
                     width: '100%',
@@ -298,7 +315,8 @@ export const ProjectsSection: React.FC<ProjectsSectionProps> = ({ onOpenVideo })
                     Project preview image can be added via Google Drive link in Admin
                   </span>
                 </div>
-              )}
+                );
+              })()}
               <span className="project-detail-category-badge">
                 {selectedProject.category.toUpperCase()}
               </span>

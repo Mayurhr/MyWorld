@@ -126,10 +126,13 @@ export const AchievementDetailModal: React.FC<AchievementDetailModalProps> = ({
     }
   }
 
-  // Build full gallery: certificate main image first, followed by all event photos
+  // Build full gallery: certificate main image first (only when present), followed by all event photos
+  const primaryCertMedia =
+    certificate.thumbnailUrl?.trim() ||
+    (certificate.driveLink?.trim() ? getGoogleDriveImageUrl(certificate.driveLink, 2000) : '');
   const allMediaItems: string[] = [
-    certificate.thumbnailUrl || getGoogleDriveImageUrl(certificate.driveLink, 2000),
-    ...eventPhotos.map((p) => getGoogleDriveImageUrl(p, 2000)),
+    ...(primaryCertMedia ? [primaryCertMedia] : []),
+    ...eventPhotos.map((p) => getGoogleDriveImageUrl(p, 2000)).filter(Boolean),
   ];
 
   const renderExperienceHTML = (text: string) => {
@@ -149,13 +152,12 @@ export const AchievementDetailModal: React.FC<AchievementDetailModalProps> = ({
   const marqueeDuration = Math.max(eventPhotos.length * 6, 18);
 
   const handleOpenPreview = () => {
-    // Always open the unified full-size image viewer for certificates & publications when an image preview is available
     const firstMedia = allMediaItems[0] || '';
     if (!previewFailed && firstMedia) {
       onOpenQuickOverlay(allMediaItems, 0);
       return;
     }
-    if (isPdfCertificate(certificate.driveLink) && onOpenPdf) {
+    if (certificate.driveLink?.trim() && isPdfCertificate(certificate.driveLink) && onOpenPdf) {
       onOpenPdf(certificate);
     } else if (firstMedia) {
       onOpenQuickOverlay(allMediaItems, 0);
@@ -219,26 +221,42 @@ export const AchievementDetailModal: React.FC<AchievementDetailModalProps> = ({
                 onClick={handleOpenPreview}
               />
 
-              <button
-                type="button"
-                className="achievement-enlarge-btn"
-                aria-label={`Zoom and view full image for ${certificate.title}`}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleOpenPreview();
-                }}
-              >
-                <i className="fas fa-expand" aria-hidden="true"></i>
-              </button>
+              {allMediaItems.length > 0 && (
+                <button
+                  type="button"
+                  className="achievement-enlarge-btn"
+                  aria-label={`Zoom and view full image for ${certificate.title}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleOpenPreview();
+                  }}
+                >
+                  <i className="fas fa-expand" aria-hidden="true"></i>
+                </button>
+              )}
             </div>
 
-            {previewFailed && certificate.driveLink && (
+            {certificate.driveLink?.trim() && (
               <div
                 style={{
                   marginTop: '10px',
-                  textAlign: 'center',
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  justifyContent: 'center',
+                  gap: '8px',
                 }}
               >
+                {onOpenPdf && isPdfCertificate(certificate.driveLink) && (
+                  <button
+                    type="button"
+                    className="achievement-link-btn is-primary"
+                    style={{ display: 'inline-flex', fontSize: '0.8rem', padding: '7px 14px' }}
+                    onClick={() => onOpenPdf(certificate)}
+                  >
+                    <i className="fas fa-file-pdf" aria-hidden="true"></i>
+                    <span>View Original PDF</span>
+                  </button>
+                )}
                 <a
                   href={certificate.driveLink}
                   target="_blank"
@@ -288,7 +306,10 @@ export const AchievementDetailModal: React.FC<AchievementDetailModalProps> = ({
                           }}
                           onFocus={() => setSpotlightPhoto(fullPhotoUrl)}
                           onBlur={() => setSpotlightPhoto(null)}
-                          onClick={() => onOpenQuickOverlay(allMediaItems, i + 1)}
+                          onClick={() => {
+                            const photoOffset = primaryCertMedia ? i + 1 : i;
+                            onOpenQuickOverlay(allMediaItems, photoOffset);
+                          }}
                         >
                           <DriveImage
                             driveUrl={photoUrl}
@@ -316,7 +337,10 @@ export const AchievementDetailModal: React.FC<AchievementDetailModalProps> = ({
                             if (e.pointerType && e.pointerType !== 'mouse') return;
                             setSpotlightPhoto(null);
                           }}
-                          onClick={() => onOpenQuickOverlay(allMediaItems, i + 1)}
+                          onClick={() => {
+                            const photoOffset = primaryCertMedia ? i + 1 : i;
+                            onOpenQuickOverlay(allMediaItems, photoOffset);
+                          }}
                         >
                           <DriveImage
                             driveUrl={photoUrl}
@@ -361,11 +385,13 @@ export const AchievementDetailModal: React.FC<AchievementDetailModalProps> = ({
                   <i className={isPub ? 'fas fa-book-open' : 'fas fa-info-circle'} aria-hidden="true"></i>{' '}
                   Achievement Details
                 </h3>
-                {publication?.manuscriptTitle && (
-                  <p className="publication-manuscript-title">
-                    {publication.manuscriptTitle}
-                  </p>
-                )}
+                {publication?.manuscriptTitle &&
+                  publication.manuscriptTitle.trim().toLowerCase() !==
+                    certificate.title.trim().toLowerCase() && (
+                    <p className="publication-manuscript-title">
+                      {publication.manuscriptTitle}
+                    </p>
+                  )}
                 <div className="publication-meta-grid">
                   {detailItems.map((item) => (
                     <div

@@ -15,6 +15,7 @@ import {
   getGoogleDriveImageUrl,
   DriveAccessibilityCheck,
 } from '../../utils/drive';
+import { resolveProjectThumbnail } from '../../utils/projectMedia';
 
 export const AdminProjects: React.FC = () => {
   const [projects, setProjects] = useState<ProjectItem[]>([]);
@@ -400,21 +401,41 @@ export const AdminProjects: React.FC = () => {
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flex: 1, minWidth: '280px' }}>
-                <img
-                  src={p.image}
-                  alt={p.title}
-                  style={{
-                    width: '64px',
-                    height: '64px',
-                    borderRadius: '10px',
-                    objectFit: 'cover',
-                    backgroundColor: '#18181b',
-                    flexShrink: 0,
-                  }}
-                  onError={(e) => {
-                    (e.target as HTMLElement).style.display = 'none';
-                  }}
-                />
+                {resolveProjectThumbnail(p) ? (
+                  <img
+                    src={getGoogleDriveImageUrl(resolveProjectThumbnail(p), 400)}
+                    alt={p.title}
+                    referrerPolicy="no-referrer"
+                    style={{
+                      width: '80px',
+                      height: '52px',
+                      borderRadius: '10px',
+                      objectFit: 'cover',
+                      backgroundColor: '#18181b',
+                      flexShrink: 0,
+                    }}
+                    onError={(e) => {
+                      (e.target as HTMLElement).style.display = 'none';
+                    }}
+                  />
+                ) : (
+                  <div
+                    style={{
+                      width: '80px',
+                      height: '52px',
+                      borderRadius: '10px',
+                      backgroundColor: '#18181b',
+                      border: '1px solid #27272a',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      color: '#71717a',
+                      flexShrink: 0,
+                    }}
+                  >
+                    <i className="fas fa-image"></i>
+                  </div>
+                )}
                 <div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
                     <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 600, color: '#fff' }}>
@@ -684,14 +705,14 @@ export const AdminProjects: React.FC = () => {
                   Project Thumbnail (Google Drive Sharing Link)
                 </label>
                 <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
-                  {editingProject.image?.trim() && !thumbError && !(driveCheck && driveCheck.isPrivate) && (
+                  {resolveProjectThumbnail(editingProject) && !thumbError && !(driveCheck && driveCheck.isPrivate) && (
                     <img
-                      src={getGoogleDriveImageUrl(editingProject.image, 400)}
+                      src={getGoogleDriveImageUrl(resolveProjectThumbnail(editingProject), 400)}
                       alt="Project thumbnail preview"
                       referrerPolicy="no-referrer"
                       onError={() => setThumbError(true)}
                       style={{
-                        width: '72px',
+                        width: '92px',
                         height: '52px',
                         borderRadius: '8px',
                         objectFit: 'cover',

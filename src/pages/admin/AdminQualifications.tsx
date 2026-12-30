@@ -2,14 +2,27 @@ import React, { useState, useEffect } from 'react';
 import {
   getQualifications,
   saveQualification,
+  reorderQualifications,
   deleteQualification,
   QualificationItem,
 } from '../../services/portfolioService';
 
+const getDefaultMobilePriority = (q: QualificationItem): number => {
+  const name = `${q.degree} ${q.institution}`.toLowerCase();
+  if (name.includes('bachelor') || name.includes('b.e') || name.includes('engineering') || name.includes('pes')) return 1;
+  if (name.includes('puc') || name.includes('pre-university') || name.includes('sri vijaya') || name.includes('pcmb')) return 2;
+  if (name.includes('sslc') || name.includes('swamy') || name.includes('s.v.m.e') || name.includes('secondary school')) return 3;
+  return q.order || 99;
+};
+
 export const AdminQualifications: React.FC = () => {
   const [qualifications, setQualifications] = useState<QualificationItem[]>([]);
+  const [orderMode, setOrderMode] = useState<'desktop' | 'mobile'>('desktop');
   const [loading, setLoading] = useState<boolean>(true);
   const [saving, setSaving] = useState<boolean>(false);
+  const [reordering, setReordering] = useState<boolean>(false);
+  const [draggedId, setDraggedId] = useState<string | null>(null);
+  const [dragOverId, setDragOverId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [notification, setNotification] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
@@ -54,6 +67,7 @@ export const AdminQualifications: React.FC = () => {
       location: '',
       description: '',
       order: qualifications.length + 1,
+      mobileOrder: qualifications.length + 1,
       status: 'published',
     });
     setIsModalOpen(true);
@@ -109,35 +123,101 @@ export const AdminQualifications: React.FC = () => {
     }
   };
 
-  const handleMoveOrder = async (index: number, direction: 'up' | 'down') => {
-    const targetIndex = direction === 'up' ? index - 1 : index + 1;
-    if (targetIndex < 0 || targetIndex >= qualifications.length) return;
-
-    const list = [...qualifications];
-    const temp = list[index];
-    list[index] = list[targetIndex];
-    list[targetIndex] = temp;
-
-    // Update order values
-    list.forEach((item, idx) => {
-      item.order = idx + 1;
+  const getSortedList = (list: QualificationItem[], mode: 'desktop' | 'mobile'): QualificationItem[] => {
+    return [...list].sort((a, b) => {
+      if (mode === 'mobile') {
+        const aOrd = typeof a.mobileOrder === 'number' && Number.isFinite(a.mobileOrder) ? a.mobileOrder : getDefaultMobilePriority(a);
+        const bOrd = typeof b.mobileOrder === 'number' && Number.isFinite(b.mobileOrder) ? b.mobileOrder : getDefaultMobilePriority(b);
+        if (aOrd !== bOrd) return aOrd - bOrd;
+        return getDefaultMobilePriority(a) - getDefaultMobilePriority(b);
+      }
+      const aOrd = typeof a.order === 'number' && Number.isFinite(a.order) ? a.order : 999;
+      const bOrd = typeof b.order === 'number' && Number.isFinite(b.order) ? b.order : 999;
+      return aOrd - bOrd;
     });
+  };
 
-    setQualifications(list);
+  const orderedQualifications = getSortedList(qualifications, orderMode);
+
+  const persistReorderedList = async (nextOrderedList: QualificationItem[], mode: 'desktop' | 'mobile') => {
+    const orderedIds = nextOrderedList.map((q) => q.id);
+    const updatedLocal = nextOrderedList.map((item, idx) =>
+      mode === 'mobile'
+        ? { ...item, mobileOrder: idx + 1 }
+        : { ...item, order: idx + 1 }
+    );
+    setQualifications(updatedLocal);
 
     try {
-      await Promise.all([
-        saveQualification(list[index]),
-        saveQualification(list[targetIndex]),
-      ]);
-      showNotification('success', 'Display order updated.');
+      setReordering(true);
+      await reorderQualifications(mode, orderedIds);
+      showNotification(
+        'success',
+        mode === 'mobile'
+          ? 'Mobile academic order saved (Desktop order unchanged).'
+          : 'Desktop academic order saved (Mobile order unchanged).'
+      );
     } catch (err: any) {
-      showNotification('error', 'Failed to update order');
+      showNotification('error', err?.message || 'Failed to update display order');
       await fetchQualifications();
+    } finally {
+      setReordering(false);
     }
   };
 
-  const filteredQualifications = qualifications.filter((q) => {
+  const handleMoveOrder = async (index: number, direction: 'up' | 'down') => {
+    if (reordering) return;
+    const targetIndex = direction === 'up' ? index - 1 : index + 1;
+    if (targetIndex < 0 || targetIndex >= orderedQualifications.length) return;
+
+    const list = [...orderedQualifications];
+    const [moved] = list.splice(index, 1);
+    list.splice(targetIndex, 0, moved);
+    await persistReorderedList(list, orderMode);
+  };
+
+  const handleDragStart = (e: React.DragEvent, id: string) => {
+    if (searchQuery.trim() || reordering) {
+      e.preventDefault();
+      return;
+    }
+    setDraggedId(id);
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', id);
+  };
+
+  const handleDragOver = (e: React.DragEvent, targetId: string) => {
+    if (!draggedId || draggedId === targetId || searchQuery.trim()) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    if (dragOverId !== targetId) {
+      setDragOverId(targetId);
+    }
+  };
+
+  const handleDrop = async (e: React.DragEvent, targetId: string) => {
+    e.preventDefault();
+    const sourceId = draggedId || e.dataTransfer.getData('text/plain');
+    setDraggedId(null);
+    setDragOverId(null);
+    if (!sourceId || sourceId === targetId || searchQuery.trim() || reordering) return;
+
+    const list = [...orderedQualifications];
+    const sourceIdx = list.findIndex((q) => q.id === sourceId);
+    const targetIdx = list.findIndex((q) => q.id === targetId);
+    if (sourceIdx < 0 || targetIdx < 0) return;
+
+    const [moved] = list.splice(sourceIdx, 1);
+    list.splice(targetIdx, 0, moved);
+    await persistReorderedList(list, orderMode);
+  };
+
+  const handleDragEnd = () => {
+    setDraggedId(null);
+    setDragOverId(null);
+  };
+
+  const filteredQualifications = orderedQualifications.filter((q) => {
     const qText = `${q.degree} ${q.institution} ${q.specialization || ''} ${q.location || ''}`.toLowerCase();
     return qText.includes(searchQuery.toLowerCase());
   });
@@ -213,6 +293,80 @@ export const AdminQualifications: React.FC = () => {
           <span>{notification.message}</span>
         </div>
       )}
+
+      {/* Independent Viewport Ordering Switcher */}
+      <div
+        role="tablist"
+        aria-label="Academic background ordering mode"
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '12px',
+          backgroundColor: '#18181b',
+          border: '1px solid #27272a',
+          borderRadius: '12px',
+          padding: '12px 16px',
+          marginBottom: '16px',
+        }}
+      >
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={orderMode === 'desktop'}
+            data-testid="academic-order-desktop-tab"
+            onClick={() => setOrderMode('desktop')}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '8px',
+              padding: '8px 14px',
+              borderRadius: '8px',
+              border: orderMode === 'desktop' ? '1px solid #3b82f6' : '1px solid #3f3f46',
+              backgroundColor: orderMode === 'desktop' ? '#2563eb' : '#121214',
+              color: orderMode === 'desktop' ? '#fff' : '#d4d4d8',
+              fontSize: '0.84rem',
+              fontWeight: 600,
+              cursor: 'pointer',
+            }}
+          >
+            <i className="fas fa-desktop" aria-hidden="true"></i>
+            <span>Desktop / Laptop Order</span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={orderMode === 'mobile'}
+            data-testid="academic-order-mobile-tab"
+            onClick={() => setOrderMode('mobile')}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '8px',
+              padding: '8px 14px',
+              borderRadius: '8px',
+              border: orderMode === 'mobile' ? '1px solid #f59e0b' : '1px solid #3f3f46',
+              backgroundColor: orderMode === 'mobile' ? 'rgba(245, 158, 11, 0.2)' : '#121214',
+              color: orderMode === 'mobile' ? '#fcd34d' : '#d4d4d8',
+              fontSize: '0.84rem',
+              fontWeight: 600,
+              cursor: 'pointer',
+            }}
+          >
+            <i className="fas fa-mobile-alt" aria-hidden="true"></i>
+            <span>Mobile Order</span>
+          </button>
+        </div>
+
+        <div style={{ fontSize: '0.8rem', color: '#a1a1aa' }}>
+          {orderMode === 'mobile'
+            ? 'Editing Mobile order (< 768px) — independent from Desktop. Drag or use arrows to reorder.'
+            : 'Editing Desktop / Laptop order (≥ 768px) — independent from Mobile. Drag or use arrows to reorder.'}
+        </div>
+      </div>
 
       {/* Search & Statistics Bar */}
       <div
@@ -290,51 +444,81 @@ export const AdminQualifications: React.FC = () => {
         </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-          {filteredQualifications.map((item, index) => (
+          {filteredQualifications.map((item, index) => {
+            const isDragging = draggedId === item.id;
+            const isDragOver = dragOverId === item.id;
+            const canReorder = !searchQuery.trim() && !reordering;
+            const desktopPos = item.order ?? index + 1;
+            const mobilePos =
+              typeof item.mobileOrder === 'number' && Number.isFinite(item.mobileOrder)
+                ? item.mobileOrder
+                : getDefaultMobilePriority(item);
+
+            return (
             <div
               key={item.id}
+              draggable={canReorder}
+              onDragStart={(e) => handleDragStart(e, item.id)}
+              onDragOver={(e) => handleDragOver(e, item.id)}
+              onDrop={(e) => handleDrop(e, item.id)}
+              onDragEnd={handleDragEnd}
               style={{
                 backgroundColor: '#18181b',
-                border: '1px solid #27272a',
+                border: isDragOver
+                  ? `1px solid ${orderMode === 'mobile' ? '#f59e0b' : '#3b82f6'}`
+                  : '1px solid #27272a',
                 borderRadius: '12px',
                 padding: '18px 22px',
                 display: 'flex',
                 alignItems: 'flex-start',
                 justifyContent: 'space-between',
                 gap: '16px',
-                transition: 'border-color 0.15s ease',
+                opacity: isDragging ? 0.55 : 1,
+                cursor: canReorder ? 'grab' : 'default',
+                transition: 'border-color 0.15s ease, opacity 0.15s ease',
               }}
             >
-              {/* Order buttons */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', paddingTop: '2px' }}>
+              {/* Order buttons & drag handle */}
+              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px', paddingTop: '2px' }}>
                 <button
                   type="button"
-                  title="Move Up"
-                  disabled={index === 0}
+                  title={`Move Up (${orderMode === 'mobile' ? 'Mobile' : 'Desktop'} Order)`}
+                  disabled={!canReorder || index === 0}
                   onClick={() => handleMoveOrder(index, 'up')}
                   style={{
                     background: '#27272a',
                     border: 'none',
                     borderRadius: '4px',
-                    color: index === 0 ? '#52525b' : '#d4d4d8',
-                    cursor: index === 0 ? 'not-allowed' : 'pointer',
+                    color: !canReorder || index === 0 ? '#52525b' : '#d4d4d8',
+                    cursor: !canReorder || index === 0 ? 'not-allowed' : 'pointer',
                     padding: '4px 6px',
                     fontSize: '11px',
                   }}
                 >
                   <i className="fas fa-chevron-up"></i>
                 </button>
+                <span
+                  title="Drag to reorder"
+                  style={{
+                    fontSize: '0.72rem',
+                    fontWeight: 700,
+                    color: orderMode === 'mobile' ? '#fcd34d' : '#60a5fa',
+                    lineHeight: 1.2,
+                  }}
+                >
+                  #{index + 1}
+                </span>
                 <button
                   type="button"
-                  title="Move Down"
-                  disabled={index === qualifications.length - 1}
+                  title={`Move Down (${orderMode === 'mobile' ? 'Mobile' : 'Desktop'} Order)`}
+                  disabled={!canReorder || index === orderedQualifications.length - 1}
                   onClick={() => handleMoveOrder(index, 'down')}
                   style={{
                     background: '#27272a',
                     border: 'none',
                     borderRadius: '4px',
-                    color: index === qualifications.length - 1 ? '#52525b' : '#d4d4d8',
-                    cursor: index === qualifications.length - 1 ? 'not-allowed' : 'pointer',
+                    color: !canReorder || index === orderedQualifications.length - 1 ? '#52525b' : '#d4d4d8',
+                    cursor: !canReorder || index === orderedQualifications.length - 1 ? 'not-allowed' : 'pointer',
                     padding: '4px 6px',
                     fontSize: '11px',
                   }}
@@ -345,7 +529,7 @@ export const AdminQualifications: React.FC = () => {
 
               {/* Main Content */}
               <div style={{ flex: 1 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '4px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '4px' }}>
                   <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 600, color: '#fff' }}>
                     {item.institution}
                   </h3>
@@ -360,6 +544,17 @@ export const AdminQualifications: React.FC = () => {
                     }}
                   >
                     {item.startYear} - {item.endYear}
+                  </span>
+                  <span
+                    style={{
+                      fontSize: '0.72rem',
+                      padding: '2px 8px',
+                      borderRadius: '6px',
+                      backgroundColor: 'rgba(255, 255, 255, 0.06)',
+                      color: '#a1a1aa',
+                    }}
+                  >
+                    Desktop #{desktopPos} • Mobile #{mobilePos}
                   </span>
                   {item.status === 'draft' && (
                     <span
@@ -449,7 +644,8 @@ export const AdminQualifications: React.FC = () => {
                 </button>
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
@@ -604,7 +800,7 @@ export const AdminQualifications: React.FC = () => {
                 </div>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '14px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr 1fr', gap: '14px' }}>
                 <div>
                   <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, color: '#d4d4d8', marginBottom: '6px' }}>
                     Start Year *
@@ -652,14 +848,36 @@ export const AdminQualifications: React.FC = () => {
                 </div>
 
                 <div>
-                  <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, color: '#d4d4d8', marginBottom: '6px' }}>
-                    Display Order
+                  <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, color: '#60a5fa', marginBottom: '6px' }}>
+                    Desktop Order
                   </label>
                   <input
                     type="number"
                     min="1"
                     value={editingItem.order || 1}
                     onChange={(e) => setEditingItem({ ...editingItem, order: parseInt(e.target.value, 10) || 1 })}
+                    style={{
+                      width: '100%',
+                      padding: '10px 12px',
+                      backgroundColor: '#121214',
+                      border: '1px solid #27272a',
+                      borderRadius: '8px',
+                      color: '#fff',
+                      fontSize: '0.88rem',
+                      boxSizing: 'border-box',
+                    }}
+                  />
+                </div>
+
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, color: '#fcd34d', marginBottom: '6px' }}>
+                    Mobile Order
+                  </label>
+                  <input
+                    type="number"
+                    min="1"
+                    value={editingItem.mobileOrder ?? editingItem.order ?? 1}
+                    onChange={(e) => setEditingItem({ ...editingItem, mobileOrder: parseInt(e.target.value, 10) || 1 })}
                     style={{
                       width: '100%',
                       padding: '10px 12px',

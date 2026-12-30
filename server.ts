@@ -55,7 +55,7 @@ import {
   type ContactMessage,
   type AnalyticsEvent,
 } from './src/server/storage.ts';
-import { handleMayuAiChat, type ChatMessage } from './src/server/mayuAi.ts';
+import { handleMayuAiChat, MayuAiError, type ChatMessage } from './src/server/mayuAi.ts';
 import {
   filterEventsByDateRange,
   calculateAnalyticsMetrics,
@@ -947,7 +947,7 @@ app.post('/api/public/contact', async (req, res) => {
 
 /**
  * POST /api/mayu-ai/chat
- * Handles conversational inquiries with MAYU AI using Google Gemini API (gemini-3.8-flash)
+ * Handles conversational inquiries with MAYU AI using Google Gemini Interactions API (gemini-helium)
  */
 app.post('/api/mayu-ai/chat', async (req, res) => {
   const { message, history, mode } = req.body || {};
@@ -994,9 +994,13 @@ app.post('/api/mayu-ai/chat', async (req, res) => {
       usedModel: result.usedModel,
     });
   } catch (err: any) {
+    if (err instanceof MayuAiError) {
+      res.status(err.statusCode).json({ error: err.message });
+      return;
+    }
     console.error('[MAYU AI Error]:', err);
     res.status(500).json({
-      error: 'MAYU AI is temporarily unavailable. Please try again in a moment.',
+      error: 'MAYU AI encountered an unexpected error. Please try again in a moment.',
     });
   }
 });
@@ -1252,6 +1256,14 @@ app.post('/api/admin/qualifications', requireAdminAuth, async (req, res) => {
     const id = item.id || `qual_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
     const index = store.qualifications.findIndex((q) => q.id === id);
 
+    const existingItem = index >= 0 ? store.qualifications[index] : undefined;
+    const resolvedMobileOrder =
+      typeof item.mobileOrder === 'number' && Number.isFinite(item.mobileOrder)
+        ? item.mobileOrder
+        : typeof existingItem?.mobileOrder === 'number'
+        ? existingItem.mobileOrder
+        : store.qualifications.length + 1;
+
     const updatedItem: QualificationItem = {
       id,
       degree: item.degree.trim(),
@@ -1262,7 +1274,8 @@ app.post('/api/admin/qualifications', requireAdminAuth, async (req, res) => {
       grade: item.grade?.trim() || '',
       location: item.location?.trim() || '',
       description: item.description?.trim() || '',
-      order: typeof item.order === 'number' ? item.order : store.qualifications.length + 1,
+      order: typeof item.order === 'number' && Number.isFinite(item.order) ? item.order : existingItem?.order ?? store.qualifications.length + 1,
+      mobileOrder: resolvedMobileOrder,
       status: item.status === 'draft' ? 'draft' : 'published',
       updatedAt: new Date().toISOString(),
     };
@@ -1280,6 +1293,49 @@ app.post('/api/admin/qualifications', requireAdminAuth, async (req, res) => {
   } catch (err: any) {
     console.error('[Qualifications] Save error:', err);
     res.status(500).json({ error: err?.message || 'Failed to persist qualification.' });
+  }
+});
+
+app.post('/api/admin/qualifications/reorder', requireAdminAuth, async (req, res) => {
+  try {
+    const mode = req.body?.mode === 'mobile' ? 'mobile' : req.body?.mode === 'desktop' ? 'desktop' : null;
+    const orderedIds = Array.isArray(req.body?.orderedIds)
+      ? req.body.orderedIds.map((id: unknown) => String(id)).filter(Boolean)
+      : null;
+
+    if (!mode || !orderedIds || orderedIds.length === 0) {
+      res.status(400).json({ error: 'Valid mode ("desktop" or "mobile") and non-empty orderedIds array are required.' });
+      return;
+    }
+
+    const store = loadStore();
+    const nowIso = new Date().toISOString();
+    const updatedItems: QualificationItem[] = [];
+
+    orderedIds.forEach((id: string, idx: number) => {
+      const target = store.qualifications.find((q) => q.id === id);
+      if (!target) return;
+      if (mode === 'mobile') {
+        target.mobileOrder = idx + 1;
+      } else {
+        target.order = idx + 1;
+      }
+      target.updatedAt = nowIso;
+      updatedItems.push(target);
+    });
+
+    await Promise.all(updatedItems.map((q) => persistCollectionItem('qualifications', q.id, q)));
+    saveStore(store);
+
+    const sorted = [...store.qualifications].sort((a, b) =>
+      mode === 'mobile'
+        ? (a.mobileOrder ?? a.order ?? 999) - (b.mobileOrder ?? b.order ?? 999)
+        : (a.order ?? 999) - (b.order ?? 999)
+    );
+    res.json({ success: true, mode, qualifications: sorted });
+  } catch (err: any) {
+    console.error('[Qualifications] Reorder error:', err);
+    res.status(500).json({ error: err?.message || 'Failed to reorder qualifications.' });
   }
 });
 
@@ -1917,12 +1973,10 @@ app.get('/api/admin/messages/email-status', requireAdminAuth, (_req, res) => {
   res.json({
     configured: cfg.configured,
     activeProvider: cfg.activeProvider,
-    requestedProvider: cfg.requestedProvider,
-    brevoConfigured: cfg.brevoConfigured,
     resendConfigured: cfg.resendConfigured,
-    resendUsesRestrictedOnboardingSender: cfg.resendUsesRestrictedOnboardingSender,
+    usesDefaultOnboardingSender: cfg.usesDefaultOnboardingSender,
     missing: cfg.missing,
-    fromConfigured: Boolean(cfg.brevoSenderEmail || (process.env.CONTACT_FROM_EMAIL && !cfg.resendUsesRestrictedOnboardingSender)),
+    fromConfigured: Boolean(process.env.CONTACT_FROM_EMAIL && !cfg.usesDefaultOnboardingSender),
     toEmailMasked: maskedTo,
     note: cfg.note || null,
   });
@@ -2209,39 +2263,6 @@ app.get('/api/health', (req, res) => {
   });
 });
 
-/**
- * Google Picker runtime configuration endpoint
- * Securely shares the Google Cloud Project Number and Picker developer key
- * across preview and production environments without exposing server-only secrets.
- */
-app.get('/api/config/picker', (req, res) => {
-  let fallbackKey = '';
-  try {
-    const raw = fs.readFileSync(path.resolve(__dirname, 'firebase-applet-config.json'), 'utf-8');
-    const parsed = JSON.parse(raw);
-    fallbackKey = parsed.apiKey || '';
-  } catch {
-    // ignore
-  }
-
-  const effectiveKey =
-    (process.env.VITE_GOOGLE_API_KEY && process.env.VITE_GOOGLE_API_KEY.trim()) ||
-    (process.env.GOOGLE_PICKER_API_KEY && process.env.GOOGLE_PICKER_API_KEY.trim()) ||
-    (process.env.GOOGLE_API_KEY && process.env.GOOGLE_API_KEY.trim()) ||
-    fallbackKey;
-
-  res.json({
-    apiKey: effectiveKey,
-    appId: '83483776639',
-    projectId: '83483776639',
-    hasCustomSecret: Boolean(
-      process.env.VITE_GOOGLE_API_KEY ||
-      process.env.GOOGLE_PICKER_API_KEY ||
-      process.env.GOOGLE_API_KEY
-    ),
-  });
-});
-
 // ==========================================
 // Vite Dev Server / Static File Serving
 // ==========================================
@@ -2266,32 +2287,7 @@ async function startServer() {
 
     app.use((req, res) => {
       const indexPath = path.resolve(distPath, 'index.html');
-      try {
-        let html = fs.readFileSync(indexPath, 'utf-8');
-        let fallbackKey = '';
-        try {
-          const raw = fs.readFileSync(path.resolve(__dirname, 'firebase-applet-config.json'), 'utf-8');
-          const parsed = JSON.parse(raw);
-          fallbackKey = parsed.apiKey || '';
-        } catch {
-          // ignore
-        }
-        const effectiveKey =
-          (process.env.VITE_GOOGLE_API_KEY && process.env.VITE_GOOGLE_API_KEY.trim()) ||
-          (process.env.GOOGLE_PICKER_API_KEY && process.env.GOOGLE_PICKER_API_KEY.trim()) ||
-          (process.env.GOOGLE_API_KEY && process.env.GOOGLE_API_KEY.trim()) ||
-          fallbackKey;
-
-        const injection = `<script>window.__APP_ENV__ = { VITE_GOOGLE_API_KEY: ${JSON.stringify(effectiveKey)} };</script>`;
-        if (html.includes('</head>')) {
-          html = html.replace('</head>', `${injection}\n</head>`);
-        } else {
-          html = `${injection}\n${html}`;
-        }
-        res.type('html').send(html);
-      } catch (err) {
-        res.sendFile(indexPath);
-      }
+      res.sendFile(indexPath);
     });
   }
 

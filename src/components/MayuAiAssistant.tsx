@@ -531,10 +531,14 @@ I am your personal AI guide to **Mayur H R's portfolio**. Ask me anything about 
       setMascotMood('happy');
       setTimeout(() => setMascotMood('welcoming'), 2500);
     } catch (err: any) {
+      const detail =
+        typeof err?.message === 'string' && err.message.trim()
+          ? err.message.trim()
+          : 'MAYU AI could not reach the AI service right now. Please try again shortly or contact Mayur directly at mayurhr57@gmail.com.';
       const errorMsg: ChatMessage = {
         id: `error_${Date.now()}`,
         role: 'model',
-        text: `I'm having a little difficulty reaching my knowledge engine right now. Please feel free to explore the sections manually or contact Mayur directly at **mayurhr57@gmail.com**!`,
+        text: detail,
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       };
       setMessages((prev) => [...prev, errorMsg]);

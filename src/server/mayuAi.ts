@@ -2,11 +2,25 @@ import { GoogleGenAI } from '@google/genai';
 import { loadStore, type PortfolioStore } from './storage.ts';
 
 // Server-side Gemini initialization with required User-Agent
+const MAYU_AI_MODEL = 'gemini-helium';
+const MAYU_AI_TIMEOUT_MS = 20_000;
+
+export class MayuAiError extends Error {
+  statusCode: number;
+  constructor(message: string, statusCode: number) {
+    super(message);
+    this.name = 'MayuAiError';
+    this.statusCode = statusCode;
+  }
+}
+
 let genAiClient: GoogleGenAI | null = null;
+let lastApiKey = '';
+
 function getGenAiClient(): GoogleGenAI | null {
-  const apiKey = process.env.GEMINI_API_KEY;
+  const apiKey = (process.env.GEMINI_API_KEY || '').trim();
   if (!apiKey) return null;
-  if (!genAiClient) {
+  if (!genAiClient || lastApiKey !== apiKey) {
     genAiClient = new GoogleGenAI({
       apiKey,
       httpOptions: {
@@ -15,6 +29,7 @@ function getGenAiClient(): GoogleGenAI | null {
         },
       },
     });
+    lastApiKey = apiKey;
   }
   return genAiClient;
 }
@@ -165,7 +180,7 @@ ${contactsSummary}
      {
        "degree": "Degree",
        "institution": "Institution",
-       "duration": "2023 - Present",
+       "duration": "2023 - 2027",
        "specialization": "Specialization",
        "grade": "Grade / CGPA",
        "sectionId": "resume"
@@ -344,302 +359,29 @@ function enforceContextualActions(
   return `${replyWithoutActions}\n\n:::actions\n${JSON.stringify(collected.slice(0, maxButtons))}\n:::`;
 }
 
-/**
- * Intelligent grounded fallback generator when Gemini API key is unavailable or during rate limits
- */
-/**
- * Intelligent grounded fallback generator when Gemini API is unavailable, times out, or during rate limits.
- * Uses exact portfolio store facts, understands multi-turn context, and does not invent information.
- */
-function generateFallbackResponse(
-  userMessage: string,
-  store: PortfolioStore,
-  mode?: string,
-  history: ChatMessage[] = []
-): string {
-  const query = userMessage.toLowerCase().trim();
-  const { qualifications, projects, certificates, skillCategories, profile } = store;
-  const pubProjects = projects.filter((p) => p.status === 'published');
-
-  // Check recent conversation context for follow-up resolution
-  let recentContext = '';
-  if (history && history.length > 0) {
-    const recentMsgs = history.slice(-4);
-    recentContext = recentMsgs.map((m) => m.text.toLowerCase()).join(' ');
+function extractInteractionReplyText(interaction: any): string {
+  if (typeof interaction?.output_text === 'string' && interaction.output_text.trim()) {
+    return interaction.output_text.trim();
   }
-
-  const isGreetingOrGeneral =
-    /^(hi|hello|hey|good morning|good afternoon|good evening|how are you|who are you|what can you do|thanks|thank you|ok|okay|cool|nice)[!?. ]*$/i.test(
-      query
-    );
-
-  if (isGreetingOrGeneral) {
-    if (/^(thanks|thank you)/i.test(query)) {
-      return `You're welcome! Let me know if you have any other questions about Mayur's work, background, or projects.`;
+  if (Array.isArray(interaction?.steps)) {
+    const chunks: string[] = [];
+    for (const step of interaction.steps) {
+      if (step?.type === 'model_output' && Array.isArray(step.content)) {
+        for (const part of step.content) {
+          if (part?.type === 'text' && typeof part.text === 'string' && part.text.trim()) {
+            chunks.push(part.text);
+          }
+        }
+      }
     }
-    if (/who are you|what can you do/i.test(query)) {
-      return `I'm **MAYU AI**, Mayur H R's portfolio assistant. I can answer questions about his software projects, technical skills across 9 domains, academic background at PESITM, certifications, or how to get in touch with him.`;
-    }
-    return `Hello! I'm **MAYU AI**, here to help you learn about **Mayur H R** and his work.\n\nMayur is an Information Science & Engineering undergraduate at PESITM and a full-stack web developer building AI-powered and web applications with React, TypeScript, Node.js, and Python. What would you like to know?`;
+    return chunks.join('').trim();
   }
-
-  const isRecruiter =
-    mode === 'recruiter' ||
-    /\b(recruit|recruiter|hire|hiring|candidate)\b/.test(query);
-
-  if (isRecruiter) {
-    const flagship = pubProjects.find((p) => p.id === 'proj_001') || pubProjects[0];
-
-    return `### Candidate Overview: Mayur H R
-
-Mayur H R is an **Information Science & Engineering undergraduate** at PES Institute of Technology and Management (PESITM) focused on full-stack web development and applied Generative AI.
-
-- **Education**: B.E. in Information Science & Engineering at PESITM (2023–Present, 7.43 CGPA), following an **88% Aggregate Distinction** in Pre-University Science (PCMB).
-- **Flagship Project**: **${flagship ? flagship.title : 'Smart AI Travel Planner'}** — ${flagship?.cardDescription || 'An AI-powered travel planning platform that creates personalized itineraries, helps explore destinations and simplifies trip planning.'}
-- **Core Stack**: React, TypeScript, Node.js, Express.js, Python, Google Gemini API, MongoDB, and MySQL.
-- **Credentials**: ${certificates.filter((c) => c.status === 'published').length} verified certificates across hackathons, coding challenges, and technical workshops.
-
-:::actions
-[
-  {"label": "View Resume", "action": "#open-resume", "icon": "fas fa-file-pdf"},
-  {"label": "View Project", "action": "#project-smart-ai-travel-planner", "icon": "fas fa-laptop-code"}
-]
-:::`;
-  }
-
-  // Detect if this is a follow-up query regarding an already mentioned project
-  const isFollowUp =
-    /^(tell me more|more details|explain more|how does it work|how did he build it|what are the features|features|capabilities|tech stack|technologies used|github|demo|live demo|explain|details)[!?. ]*$/i.test(
-      query
-    ) ||
-    /\b(tell me more|features|how it works|technologies used|stack|github link|live demo)\b/.test(query);
-
-  // Match project based on current query OR active topic in recent conversation
-  let matchedProject = pubProjects.find((p) => {
-    const titleLower = p.title.toLowerCase();
-    if (query.includes(titleLower)) return true;
-    if (titleLower.includes('travel') && query.includes('travel')) return true;
-    if (titleLower.includes('vision') && (query.includes('vision') || query.includes('blind') || query.includes('impair') || query.includes('assistive'))) return true;
-    if (titleLower.includes('medscript') && (query.includes('medscript') || query.includes('prescription') || query.includes('medical') || query.includes('medicine'))) return true;
-    if (titleLower.includes('vaultx') && (query.includes('vaultx') || query.includes('vault') || query.includes('file sharing') || query.includes('sharing'))) return true;
-    if (titleLower.includes('fitness') && (query.includes('fitness') || query.includes('workout') || query.includes('nutrition'))) return true;
-    if (titleLower.includes('blood') && (query.includes('blood') || query.includes('donor') || query.includes('recipient'))) return true;
-    if (titleLower.includes('service') && (query.includes('service hub') || query.includes('servicehub') || query.includes('booking'))) return true;
-    if (titleLower.includes('review') && (query.includes('review') || query.includes('sentiment') || query.includes('agentic'))) return true;
-    return false;
-  });
-
-  // If this is a follow-up and no direct project in query, infer from recent conversation context
-  if (!matchedProject && isFollowUp && recentContext) {
-    matchedProject = pubProjects.find((p) => {
-      const titleLower = p.title.toLowerCase();
-      if (recentContext.includes(titleLower)) return true;
-      if (titleLower.includes('travel') && recentContext.includes('travel')) return true;
-      if (titleLower.includes('vision') && (recentContext.includes('vision') || recentContext.includes('blind') || recentContext.includes('assistive'))) return true;
-      if (titleLower.includes('medscript') && (recentContext.includes('medscript') || recentContext.includes('prescription'))) return true;
-      if (titleLower.includes('vaultx') && (recentContext.includes('vaultx') || recentContext.includes('vault') || recentContext.includes('file sharing'))) return true;
-      if (titleLower.includes('fitness') && recentContext.includes('fitness')) return true;
-      if (titleLower.includes('blood') && recentContext.includes('blood')) return true;
-      if (titleLower.includes('service') && recentContext.includes('service')) return true;
-      if (titleLower.includes('review') && recentContext.includes('review')) return true;
-      return false;
-    });
-  }
-
-  // Answer for a specific project
-  if (matchedProject) {
-    const slug = slugifyTitle(matchedProject.title);
-    const cardTech =
-      matchedProject.cardTech && matchedProject.cardTech.length > 0
-        ? matchedProject.cardTech
-        : matchedProject.tech.slice(0, 4);
-
-    const featureList =
-      matchedProject.features && matchedProject.features.length > 0
-        ? `\n\n**Key Capabilities:**\n${matchedProject.features.map((f) => `- ${f}`).join('\n')}`
-        : '';
-
-    return `### ${matchedProject.title}
-
-${matchedProject.description}${featureList}
-
-- **Category**: ${matchedProject.category.toUpperCase()}
-- **Complete Tech Stack**: ${matchedProject.tech.join(', ')}
-${matchedProject.github ? `- **GitHub**: [${matchedProject.github}](${matchedProject.github})` : ''}
-${matchedProject.demo ? `- **Live Demo**: [${matchedProject.demo}](${matchedProject.demo})` : ''}
-
-:::project
-{
-  "title": "${matchedProject.title}",
-  "category": "${matchedProject.category === 'ai' ? 'AI Platform' : 'Web Application'}",
-  "description": "${matchedProject.cardDescription || matchedProject.description}",
-  "tech": ${JSON.stringify(cardTech)},
-  "github": "${matchedProject.github || ''}",
-  "demo": "${matchedProject.demo || ''}",
-  "sectionId": "project-${slug}"
-}
-:::`;
-  }
-
-  // General project inquiry (when no specific project was named)
-  if (/\b(project|projects|built|app|apps|flagship|work|software)\b/.test(query)) {
-    const flagship = pubProjects.find((p) => p.id === 'proj_001') || pubProjects[0];
-    const slug = slugifyTitle(flagship.title);
-    const cardTech = flagship.cardTech && flagship.cardTech.length > 0 ? flagship.cardTech : flagship.tech.slice(0, 4);
-
-    return `### Featured Software Projects
-
-Mayur builds full-stack web applications and AI-powered tools across travel planning, assistive computer vision, healthcare, and secure file sharing. His flagship build is **${flagship.title}**:
-
-:::project
-{
-  "title": "${flagship.title}",
-  "category": "AI & Full-Stack",
-  "description": "${flagship.cardDescription || flagship.description}",
-  "tech": ${JSON.stringify(cardTech)},
-  "github": "${flagship.github || 'https://github.com/Mayurhr/Smart-AI-Travel-Planner.git'}",
-  "demo": "${flagship.demo || ''}",
-  "sectionId": "project-${slug}"
-}
-:::
-
-| Project | Focus | Key Technologies |
-| :--- | :--- | :--- |
-| **Smart AI Travel Planner** | Personalized AI itineraries & interactive maps | React, TypeScript, Node.js, Gemini AI |
-| **Digital Vision Companion** | Real-time object detection & voice feedback for the visually impaired | JavaScript, TensorFlow.js, COCO-SSD, Tesseract.js |
-| **MedScript AI** | Medical prescription validator & medication analysis | React, TypeScript, Gemini AI, OCR |
-| **VaultX** | Encrypted & expiring file sharing with link revocation | React, TypeScript, Node.js, FastAPI, PostgreSQL |
-| **Fitness Tracker** | Workout & nutrition tracking application | HTML, CSS, JavaScript, Node.js |
-| **Blood Management System** | Donor & recipient inventory management system | HTML, CSS, JavaScript, Python |
-| **Customer Review Intelligence** | Agentic multi-agent pipeline for customer reviews | React, Python, LangGraph, Ollama, LLaMA 3.1 |
-| **Service Hub** | Seamless service provider booking platform | React, Node.js, Express.js, MongoDB |
-
-:::actions
-[
-  {"label": "View Projects", "action": "#projects", "icon": "fas fa-laptop-code"}
-]
-:::`;
-  }
-
-  // Skills inquiries
-  if (/\b(skill|skills|technolog|language|languages|stack|framework|tool|tools|database|databases|python|java|javascript|react)\b/.test(query)) {
-    return `### Technical Skills
-
-Mayur's technical background spans **9 skill categories**, combining programming fundamentals with full-stack web engineering and AI integration:
-
-| Category | Technologies & Tools |
-| :--- | :--- |
-| **Programming Languages** | Python, Java, JavaScript, C |
-| **Frontend Development** | HTML, CSS, JavaScript, React.js |
-| **Backend Development** | Node.js, Express.js, REST API |
-| **AI & Prompt Engineering** | ChatGPT, Claude, Gemini, Perplexity, Lovable |
-| **Developer Tools** | Git, GitHub, VS Code, XAMPP, IDLE, MySQL Workbench |
-| **AI Technologies** | OCR, Computer Vision, TensorFlow, Agentic Agents, Ollama |
-| **Databases** | MongoDB, MySQL |
-| **Professional Skills** | Problem Solving, Decision Making, Time Management, Adaptability, Teamwork |
-| **Languages** | English, Kannada, Hindi |
-
-:::actions
-[
-  {"label": "Explore Skills", "action": "#skills", "icon": "fas fa-tools"}
-]
-:::`;
-  }
-
-  // Academic & Education inquiries
-  if (/\b(education|academic|qualification|qualifications|college|university|degree|school|cgpa|study|studied|marks|grade)\b/.test(query)) {
-    const latest = qualifications[qualifications.length - 1];
-    return `### Academic Background
-
-Mayur is currently pursuing his engineering degree in Information Science while building on strong academic results from Honnali, Karnataka:
-
-:::education
-{
-  "degree": "${latest?.degree || 'Bachelor of Engineering'}",
-  "institution": "${latest?.institution || 'PES Institute of Technology and Management'}",
-  "duration": "${latest ? `${latest.startYear} - ${latest.endYear}` : '2023 - Present'}",
-  "specialization": "${latest?.specialization || 'Information Science & Engineering'}",
-  "grade": "${latest?.grade || '7.43 CGPA'}",
-  "sectionId": "resume"
-}
-:::
-
-- **Bachelor of Engineering (Information Science & Engineering)** — PES Institute of Technology and Management, Shivamogga (2023–Present): **7.43 CGPA**
-- **Pre-University Course (PCMB)** — Sri Vijaya PU College, Honnali (2021–2023): **88% Aggregate Distinction**
-- **Secondary School (SSLC)** — Swamy Vivekananda Memorial English School, Honnali (2020–2021): **79.36%**
-
-:::actions
-[
-  {"label": "Explore Academic Background", "action": "#resume", "icon": "fas fa-graduation-cap"}
-]
-:::`;
-  }
-
-  // Resume inquiries
-  if (/\b(resume|cv|curriculum|pdf|download)\b/.test(query)) {
-    return `### Mayur H R's Resume
-
-You can open Mayur's verified resume directly in the built-in viewer to review his complete academic record, technical skills across all 9 categories, full-stack & AI projects, and verified certifications.
-
-:::actions
-[
-  {"label": "View Resume", "action": "#open-resume", "icon": "fas fa-file-pdf"}
-]
-:::`;
-  }
-
-  // Certificates & Achievements inquiries
-  if (/\b(certificate|certificates|certification|certifications|achievement|achievements|award|awards|hackathon|hackathons)\b/.test(query)) {
-    const certs = certificates.filter((c) => c.status === 'published');
-    const achievements = certs.filter((c) => c.viewAchievement === true);
-
-    return `### Certifications & Achievements
-
-Mayur has earned **${certs.length} verified certificates**, including **${achievements.length} highlighted achievements** from collegiate hackathons, technical symposiums, and specialized workshops in web development, Python, and AI.
-
-Notable recognitions include participating in prestigious hackathons, building innovative prototypes like **Smart AI Travel Planner**, and continuous technical skill validation.
-
-:::actions
-[
-  {"label": "View Certificates", "action": "#certificates", "icon": "fas fa-award"}
-]
-:::`;
-  }
-
-  // Contact inquiries
-  if (/\b(contact|email|reach|connect|message|collab|linkedin|github|phone|location)\b/.test(query)) {
-    return `### Contact Mayur H R
-
-You can reach Mayur directly through any of the following channels:
-
-- **Email**: [mayurhr57@gmail.com](mailto:mayurhr57@gmail.com)
-- **Location**: Shimoga, Karnataka, India
-- **GitHub**: [github.com/Mayurhr](https://github.com/Mayurhr)
-- **LinkedIn**: [LinkedIn Profile](https://www.linkedin.com/in/mayur-hr-2507962ba?utm_source=share_via&utm_content=profile&utm_medium=member_android)
-
-:::actions
-[
-  {"label": "Contact Mayur", "action": "#contact", "icon": "fas fa-paper-plane"}
-]
-:::`;
-  }
-
-  // Out of scope / external general queries check
-  const isOutOfScope =
-    /^(what is the capital|who is the president|how to make|write code for|solve this|weather in|who won|tell me a joke|what is the meaning of life)/i.test(
-      query
-    );
-
-  if (isOutOfScope) {
-    return `I am **MAYU AI**, Mayur H R's official portfolio assistant. My knowledge is focused exclusively on Mayur's software engineering projects, technical stack, academic background at PESITM, and verified certifications.\n\nWhile I can't answer general trivia outside Mayur's portfolio, I'd be delighted to tell you about his projects (like **Smart AI Travel Planner** or **VaultX**), his technical skills, or how to contact him!`;
-  }
-
-  // If question is not found in portfolio data, answer truthfully without hallucinating
-  return `That specific detail is not recorded in Mayur H R's verified portfolio data.\n\nMayur is an Information Science & Engineering undergraduate at **PES Institute of Technology and Management (PESITM)** and a full-stack web developer building AI-powered and web applications with **React, TypeScript, Node.js, and Python**.\n\nYou can ask about his **projects** (such as Smart AI Travel Planner, Digital Vision Companion, MedScript AI, or VaultX), his **technical skills across 9 categories**, his **academic background**, or contact him directly at **mayurhr57@gmail.com**.`;
+  return '';
 }
 
 /**
- * Main chat handler for MAYU AI
+ * Main chat handler for MAYU AI using the Gemini Interactions API.
+ * Never returns hardcoded or simulated fallback responses.
  */
 export async function handleMayuAiChat(
   userMessage: string,
@@ -651,60 +393,91 @@ export async function handleMayuAiChat(
   const publishedProjects = store.projects.filter((p) => p.status === 'published');
 
   const aiClient = getGenAiClient();
-
   if (!aiClient) {
-    const fallbackText = generateFallbackResponse(trimmed, store, mode, history);
-    return {
-      reply: enforceContextualActions(fallbackText, trimmed, publishedProjects),
-      usedModel: 'mayu-knowledge-engine',
-    };
+    throw new MayuAiError(
+      'MAYU AI is not configured on the server yet (missing GEMINI_API_KEY environment variable). Please contact Mayur directly at mayurhr57@gmail.com.',
+      503
+    );
   }
 
-  try {
-    const systemInstruction = buildSystemInstruction(store, mode);
+  const systemInstruction = buildSystemInstruction(store, mode);
 
-    // Build native multi-turn conversation contents for Gemini
-    const contents: Array<{ role: 'user' | 'model'; parts: Array<{ text: string }> }> = [];
-    if (history && history.length > 0) {
-      const recentHistory = history.slice(-8);
-      for (const h of recentHistory) {
-        contents.push({
-          role: h.role === 'user' ? 'user' : 'model',
-          parts: [{ text: h.text }],
-        });
+  const steps: Array<
+    | { type: 'user_input'; content: Array<{ type: 'text'; text: string }> }
+    | { type: 'model_output'; content: Array<{ type: 'text'; text: string }> }
+  > = [];
+
+  if (Array.isArray(history) && history.length > 0) {
+    const recentHistory = history.slice(-8);
+    for (const h of recentHistory) {
+      const text = String(h?.text || '').trim();
+      if (!text) continue;
+      if (h.role === 'user') {
+        steps.push({ type: 'user_input', content: [{ type: 'text', text }] });
+      } else {
+        steps.push({ type: 'model_output', content: [{ type: 'text', text }] });
       }
     }
-    contents.push({
-      role: 'user',
-      parts: [{ text: trimmed }],
-    });
+  }
+  steps.push({ type: 'user_input', content: [{ type: 'text', text: trimmed }] });
 
-    const timeoutPromise = new Promise<never>((_, reject) =>
-      setTimeout(() => reject(new Error('Gemini API call timed out after 18s')), 18000)
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), MAYU_AI_TIMEOUT_MS);
+
+  try {
+    const interaction = await aiClient.interactions.create(
+      {
+        model: MAYU_AI_MODEL,
+        input: steps,
+        system_instruction: systemInstruction,
+        store: false,
+      },
+      { signal: controller.signal }
     );
 
-    const response = await Promise.race([
-      aiClient.models.generateContent({
-        model: 'gemini-3.8-flash',
-        contents,
-        config: {
-          systemInstruction,
-        },
-      }),
-      timeoutPromise,
-    ]);
+    const rawReply = extractInteractionReplyText(interaction);
+    if (!rawReply) {
+      throw new MayuAiError(
+        'MAYU AI received an empty response from the AI service. Please try asking again.',
+        502
+      );
+    }
 
-    const rawReply = response.text || generateFallbackResponse(trimmed, store, mode, history);
     return {
       reply: enforceContextualActions(rawReply, trimmed, publishedProjects),
-      usedModel: 'gemini-3.8-flash',
+      usedModel: MAYU_AI_MODEL,
     };
   } catch (err: any) {
-    console.warn('[MAYU AI] Gemini call encountered an error, using grounded fallback:', err.message);
-    const fallbackText = generateFallbackResponse(trimmed, store, mode, history);
-    return {
-      reply: enforceContextualActions(fallbackText, trimmed, publishedProjects),
-      usedModel: 'mayu-knowledge-engine (fallback)',
-    };
+    if (err instanceof MayuAiError) {
+      throw err;
+    }
+    if (err?.name === 'AbortError' || /abort|timed out|timeout/i.test(String(err?.message || ''))) {
+      throw new MayuAiError(
+        'MAYU AI took too long to respond. Please try again in a moment.',
+        504
+      );
+    }
+    const status = Number(err?.status || err?.statusCode || 0);
+    const detail = String(err?.message || 'AI service error');
+    console.error('[MAYU AI] Gemini Interactions API error:', status, detail);
+
+    if (status === 429) {
+      throw new MayuAiError(
+        'MAYU AI is temporarily rate-limited by the AI service. Please wait a moment and try again.',
+        429
+      );
+    }
+    if (status === 401 || status === 403) {
+      throw new MayuAiError(
+        'MAYU AI could not authenticate with the AI service. Please verify the server GEMINI_API_KEY configuration.',
+        503
+      );
+    }
+    throw new MayuAiError(
+      'MAYU AI encountered an error reaching the AI service. Please try again shortly.',
+      502
+    );
+  } finally {
+    clearTimeout(timer);
   }
 }

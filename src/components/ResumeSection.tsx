@@ -1,19 +1,54 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { useQualifications } from '../hooks/useQualifications';
+import { QualificationItem } from '../data/portfolioDefaults';
+
+const getDefaultDesktopPriority = (q: QualificationItem): number => {
+  const name = `${q.degree} ${q.institution}`.toLowerCase();
+  if (name.includes('sslc') || name.includes('swamy') || name.includes('s.v.m.e') || name.includes('secondary school')) return 1;
+  if (name.includes('puc') || name.includes('pre-university') || name.includes('sri vijaya') || name.includes('pcmb')) return 2;
+  if (name.includes('bachelor') || name.includes('b.e') || name.includes('engineering') || name.includes('pes')) return 3;
+  return 99;
+};
+
+const getDefaultMobilePriority = (q: QualificationItem): number => {
+  const name = `${q.degree} ${q.institution}`.toLowerCase();
+  if (name.includes('bachelor') || name.includes('b.e') || name.includes('engineering') || name.includes('pes')) return 1;
+  if (name.includes('puc') || name.includes('pre-university') || name.includes('sri vijaya') || name.includes('pcmb')) return 2;
+  if (name.includes('sslc') || name.includes('swamy') || name.includes('s.v.m.e') || name.includes('secondary school')) return 3;
+  return 99;
+};
 
 export const ResumeSection: React.FC = () => {
   const { qualifications } = useQualifications();
+  const [isMobileViewport, setIsMobileViewport] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(max-width: 767px)').matches : false
+  );
 
-  // Display qualifications strictly in chronological order: SSLC (1) -> PU / Pre-University (2) -> Engineering (3).
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(max-width: 767px)');
+    const handleChange = (e: MediaQueryListEvent) => setIsMobileViewport(e.matches);
+    setIsMobileViewport(mq.matches);
+    if (typeof mq.addEventListener === 'function') {
+      mq.addEventListener('change', handleChange);
+      return () => mq.removeEventListener('change', handleChange);
+    }
+    mq.addListener(handleChange);
+    return () => mq.removeListener(handleChange);
+  }, []);
+
+  // Sort strictly by independent Admin ordering: mobileOrder on <768px, order on >=768px.
   const sortedQualifications = [...qualifications].sort((a, b) => {
-    const getOrderPriority = (q: typeof a) => {
-      const name = (q.degree + ' ' + q.institution).toLowerCase();
-      if (name.includes('sslc') || name.includes('swamy') || name.includes('s.v.m.e') || name.includes('secondary school')) return 1;
-      if (name.includes('puc') || name.includes('pre-university') || name.includes('sri vijaya') || name.includes('pcmb')) return 2;
-      if (name.includes('bachelor') || name.includes('b.e') || name.includes('engineering') || name.includes('pes')) return 3;
-      return q.order || 99;
-    };
-    return getOrderPriority(a) - getOrderPriority(b);
+    if (isMobileViewport) {
+      const aOrd = typeof a.mobileOrder === 'number' && Number.isFinite(a.mobileOrder) ? a.mobileOrder : getDefaultMobilePriority(a);
+      const bOrd = typeof b.mobileOrder === 'number' && Number.isFinite(b.mobileOrder) ? b.mobileOrder : getDefaultMobilePriority(b);
+      if (aOrd !== bOrd) return aOrd - bOrd;
+      return getDefaultMobilePriority(a) - getDefaultMobilePriority(b);
+    }
+    const aOrd = typeof a.order === 'number' && Number.isFinite(a.order) ? a.order : getDefaultDesktopPriority(a);
+    const bOrd = typeof b.order === 'number' && Number.isFinite(b.order) ? b.order : getDefaultDesktopPriority(b);
+    if (aOrd !== bOrd) return aOrd - bOrd;
+    return getDefaultDesktopPriority(a) - getDefaultDesktopPriority(b);
   });
 
   const getFullInstitutionName = (name: string) => {
@@ -39,7 +74,11 @@ export const ResumeSection: React.FC = () => {
 
           <div className="academic-cards-grid" role="list" aria-label="Academic qualifications">
             {sortedQualifications.map((q) => {
-              const durationText = [q.startYear, q.endYear].filter(Boolean).join(' – ');
+              const durationText = [q.startYear, q.endYear].filter(Boolean).join(' - ');
+              const descLines = (q.description || '')
+                .split('\n')
+                .map((line) => line.replace(/^[•\-*]\s*/, '').trim())
+                .filter(Boolean);
               return (
                 <div key={q.id} className="academic-static-card" role="listitem">
                   <div className="academic-card-header">
@@ -71,8 +110,12 @@ export const ResumeSection: React.FC = () => {
                     </div>
                   )}
 
-                  {q.description && (
-                    <p className="academic-description">{q.description}</p>
+                  {descLines.length > 0 && (
+                    <ul className="academic-description academic-description-list">
+                      {descLines.map((line, idx) => (
+                        <li key={idx}>{line}</li>
+                      ))}
+                    </ul>
                   )}
 
                   {q.grade && (

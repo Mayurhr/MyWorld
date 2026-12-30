@@ -657,6 +657,43 @@ export async function saveQualification(qualification: Partial<QualificationItem
   return saved;
 }
 
+export async function reorderQualifications(
+  mode: 'desktop' | 'mobile',
+  orderedIds: string[]
+): Promise<QualificationItem[]> {
+  const res = await fetch('/api/admin/qualifications/reorder', {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    credentials: 'include',
+    body: JSON.stringify({ mode, orderedIds }),
+  });
+
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ error: 'Failed to reorder qualifications' }));
+    throw new Error(err.error || 'Failed to reorder qualifications');
+  }
+
+  const data = await res.json();
+  const updatedList: QualificationItem[] = Array.isArray(data.qualifications)
+    ? data.qualifications
+    : [];
+
+  if (canWriteFirestoreAsAdmin() && updatedList.length > 0) {
+    await ensureCollectionSeededInFirestore('qualifications');
+    for (const q of updatedList) {
+      if (!q?.id) continue;
+      try {
+        await setDoc(doc(db, 'qualifications', q.id), stripUndefinedDeep(q));
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `qualifications/${q.id}`);
+      }
+    }
+  }
+
+  dispatchPortfolioUpdated('qualifications');
+  return updatedList;
+}
+
 export async function deleteQualification(id: string): Promise<void> {
   const res = await fetch(`/api/admin/qualifications/${encodeURIComponent(id)}`, {
     method: 'DELETE',

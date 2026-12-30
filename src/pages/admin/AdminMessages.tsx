@@ -12,7 +12,7 @@ export interface VisitorMessage {
   readAt?: string;
   notifiedAt?: string;
   emailDeliveryStatus?: 'sent' | 'not_configured' | 'failed';
-  emailProvider?: 'brevo' | 'resend';
+  emailProvider?: 'resend';
   emailError?: string;
 }
 
@@ -46,10 +46,9 @@ export const AdminMessages: React.FC = () => {
   const [retryingEmailId, setRetryingEmailId] = useState<string | null>(null);
   const [emailConfigStatus, setEmailConfigStatus] = useState<{
     configured: boolean;
-    activeProvider: 'brevo' | 'resend' | null;
-    brevoConfigured: boolean;
+    activeProvider: 'resend' | null;
     resendConfigured: boolean;
-    resendUsesRestrictedOnboardingSender: boolean;
+    usesDefaultOnboardingSender: boolean;
     missing: string[];
     fromConfigured: boolean;
     toEmailMasked: string | null;
@@ -127,15 +126,9 @@ export const AdminMessages: React.FC = () => {
         const data = await res.json();
         setEmailConfigStatus({
           configured: Boolean(data.configured),
-          activeProvider:
-            data.activeProvider === 'brevo' || data.activeProvider === 'resend'
-              ? data.activeProvider
-              : null,
-          brevoConfigured: Boolean(data.brevoConfigured),
+          activeProvider: data.activeProvider === 'resend' ? 'resend' : null,
           resendConfigured: Boolean(data.resendConfigured),
-          resendUsesRestrictedOnboardingSender: Boolean(
-            data.resendUsesRestrictedOnboardingSender
-          ),
+          usesDefaultOnboardingSender: Boolean(data.usesDefaultOnboardingSender),
           missing: Array.isArray(data.missing) ? data.missing : [],
           fromConfigured: Boolean(data.fromConfigured),
           toEmailMasked: typeof data.toEmailMasked === 'string' ? data.toEmailMasked : null,
@@ -487,19 +480,15 @@ export const AdminMessages: React.FC = () => {
             <i className="fas fa-exclamation-triangle" style={{ marginRight: '8px' }}></i>
             Email notifications are not configured on the server.
           </strong>{' '}
-          Every visitor message is still saved safely in this inbox. To enable free email alerts via Brevo (no domain purchase required), add:{' '}
+          Every visitor message is still saved safely in this inbox. To enable email alerts via Resend, add:{' '}
           <code style={{ color: '#fff', background: 'rgba(0,0,0,0.3)', padding: '1px 5px', borderRadius: '4px' }}>
             {emailConfigStatus.missing.join(', ')}
           </code>{' '}
           (optional:{' '}
           <code style={{ color: '#fff', background: 'rgba(0,0,0,0.3)', padding: '1px 5px', borderRadius: '4px' }}>
-            BREVO_SENDER_NAME
+            CONTACT_FROM_EMAIL
           </code>
-          ,{' '}
-          <code style={{ color: '#fff', background: 'rgba(0,0,0,0.3)', padding: '1px 5px', borderRadius: '4px' }}>
-            CONTACT_TO_EMAIL
-          </code>
-          ).
+          {' '}for a verified custom domain).
           {emailConfigStatus.note && (
             <div style={{ marginTop: '6px', color: '#fde68a', fontSize: '0.78rem' }}>
               {emailConfigStatus.note}
@@ -918,9 +907,9 @@ export const AdminMessages: React.FC = () => {
                         }}
                       >
                         {selectedMessage.emailDeliveryStatus === 'sent'
-                          ? `Email Sent${selectedMessage.emailProvider ? ` (${selectedMessage.emailProvider === 'brevo' ? 'Brevo' : 'Resend'})` : ''}`
+                          ? `Email Sent${selectedMessage.emailProvider ? ' (Resend)' : ''}`
                           : selectedMessage.emailDeliveryStatus === 'failed'
-                          ? `Email Failed${selectedMessage.emailProvider ? ` (${selectedMessage.emailProvider === 'brevo' ? 'Brevo' : 'Resend'})` : ''}`
+                          ? `Email Failed${selectedMessage.emailProvider ? ' (Resend)' : ''}`
                           : 'Email Not Configured'}
                       </span>
                     )}

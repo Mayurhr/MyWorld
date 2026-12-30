@@ -182,7 +182,7 @@
   "certificates": [
     {
       "id": "cert_pub_dvc_hbrp_2027",
-      "title": "Digital Vision Companion: A Browser-Based AI Assistive Vision System for Object Detection, Text Reading and Audio Guidance for Visually Impaired Users",
+      "title": "Digital Vision Companion paper publication",
       "issuer": "HBRP Publication Pvt. Ltd.",
       "year": "2027",
       "category": "Research Publication",
@@ -1136,7 +1136,7 @@
     "fileName": "Mayur_HR_resume.pdf",
     "status": "published"
   },
-  "lastUpdated": "2026-12-27T07:30:22.707Z",
+  "lastUpdated": "2026-12-30T14:36:39.640Z",
   "qualifications": [
     {
       "id": "qual_001",
@@ -1145,24 +1145,28 @@
       "specialization": "General Science & Mathematics",
       "startYear": "2020",
       "endYear": "2021",
-      "grade": "79.36%",
+      "grade": "79.36% Aggregate",
       "location": "Honnali, Davanagere",
-      "description": "Completed Secondary School Leaving Certificate (SSLC) with 79.36% (State Board).\n• Active participant in science exhibitions and cultural activities",
+      "description": "• Fundamental concepts of Mathematics and Science.\n• Participation in science exhibitions and extracurricular activities.",
       "order": 1,
-      "status": "published"
+      "mobileOrder": 3,
+      "status": "published",
+      "updatedAt": "2026-12-30T14:15:13.335Z"
     },
     {
       "id": "qual_002",
       "degree": "Pre-University Course (PCMB)",
       "institution": "Sri Vijaya PU College",
-      "specialization": "PCMB (Physics, Chemistry, Mathematics, Biology)",
+      "specialization": "PCMB",
       "startYear": "2021",
       "endYear": "2023",
       "grade": "88% Aggregate",
       "location": "Honnali, Karnataka",
-      "description": "Pre-University Course (PCMB) completed with 88% distinction.\n• Scored 88% in final examinations\n• Participant in Science and Mathematics forums",
+      "description": "• Studied Physics, Chemistry, Mathematics & Biology.\n• Appeared for the Karnataka Common Entrance Test (KCET).",
       "order": 2,
-      "status": "published"
+      "mobileOrder": 2,
+      "status": "published",
+      "updatedAt": "2026-12-30T14:15:13.335Z"
     },
     {
       "id": "qual_003",
@@ -1170,13 +1174,14 @@
       "institution": "PES Institute of Technology and Management",
       "specialization": "Information Science & Engineering",
       "startYear": "2023",
-      "endYear": "Present",
+      "endYear": "2027",
       "grade": "7.43 CGPA",
       "location": "Shivamogga, Karnataka",
-      "description": "Currently pursuing Bachelor of Engineering in Information Science & Engineering.\n• Specializing in Information Science & Engineering\n• Participant in hackathons, seminars, and technical paper presentations",
+      "description": "• Published research papers in technical and academic domains.\n• Actively participated in hackathons and coding competitions.",
       "order": 3,
+      "mobileOrder": 1,
       "status": "published",
-      "updatedAt": "2026-11-15T11:13:09.985Z"
+      "updatedAt": "2026-12-30T14:15:13.335Z"
     }
   ],
   "skillCategories": [
@@ -4862,6 +4867,54 @@
       "engagementSeconds": 18,
       "metadata": {},
       "isTest": false
+    },
+    {
+      "id": "evt_1798641320011_gto6of",
+      "eventType": "engagement_heartbeat",
+      "visitorId": "vid_my1grwut_5kowam2v",
+      "sessionId": "sid_mya6el3h_zvo1denj",
+      "timestamp": "2026-12-30T14:35:20.011Z",
+      "deviceCategory": "desktop",
+      "referrer": "aistudio.google.com",
+      "engagementSeconds": 10,
+      "metadata": {},
+      "isTest": false
+    },
+    {
+      "id": "evt_1798641350010_2zmfcv",
+      "eventType": "engagement_heartbeat",
+      "visitorId": "vid_my1grwut_5kowam2v",
+      "sessionId": "sid_mya6el3h_zvo1denj",
+      "timestamp": "2026-12-30T14:35:50.010Z",
+      "deviceCategory": "desktop",
+      "referrer": "aistudio.google.com",
+      "engagementSeconds": 12,
+      "metadata": {},
+      "isTest": false
+    },
+    {
+      "id": "evt_1798641358636_s9gfz7",
+      "eventType": "engagement_heartbeat",
+      "visitorId": "vid_my1grwut_5kowam2v",
+      "sessionId": "sid_mya6el3h_zvo1denj",
+      "timestamp": "2026-12-30T14:35:58.636Z",
+      "deviceCategory": "desktop",
+      "referrer": "aistudio.google.com",
+      "engagementSeconds": 8,
+      "metadata": {},
+      "isTest": false
+    },
+    {
+      "id": "evt_1798641399640_r3hlit",
+      "eventType": "engagement_heartbeat",
+      "visitorId": "vid_my1grwut_5kowam2v",
+      "sessionId": "sid_mya6el3h_zvo1denj",
+      "timestamp": "2026-12-30T14:36:39.640Z",
+      "deviceCategory": "desktop",
+      "referrer": "aistudio.google.com",
+      "engagementSeconds": 3,
+      "metadata": {},
+      "isTest": false
     }
   ],
   "messages": [],
@@ -4869,7 +4922,8 @@
   "appliedMigrations": [
     "featured_projects_v1_2026_11",
     "attached_resume_mayur_hr_v1_2026_11_15",
-    "hbrp_publication_dvc_v1_2026_12"
+    "hbrp_publication_dvc_v1_2026_12",
+    "academic_content_update_v1_2026_12"
   ],
   "experiences": [],
   "siteSettings": {

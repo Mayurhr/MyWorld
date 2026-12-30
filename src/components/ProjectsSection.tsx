@@ -128,9 +128,6 @@ export const ProjectsSection: React.FC<ProjectsSectionProps> = ({ onOpenVideo })
                       </div>
                       );
                     })()}
-                    <span className="project-category-badge">
-                      {project.category === 'ai' ? 'AI' : 'WEB'}
-                    </span>
                     {project.featured && (
                       <span className="featured-indicator-badge" title="Featured Project">
                         <i className="fas fa-star" aria-hidden="true"></i>
@@ -317,9 +314,6 @@ export const ProjectsSection: React.FC<ProjectsSectionProps> = ({ onOpenVideo })
                 </div>
                 );
               })()}
-              <span className="project-detail-category-badge">
-                {selectedProject.category.toUpperCase()}
-              </span>
             </div>
 
             <div className="project-detail-body">

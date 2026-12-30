@@ -7989,6 +7989,19 @@ img.img-hidden {
     line-height: 1.5;
 }
 
+.academic-static-card .academic-description-list {
+    list-style: disc;
+    padding-left: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.academic-static-card .academic-description-list li {
+    color: var(--light-gray-70);
+    line-height: 1.48;
+}
+
 .academic-card-footer {
     margin-top: auto;
     padding-top: 8px;
@@ -9705,153 +9718,50 @@ img.img-hidden {
 }
 
 /* ============================================================================
-   GET IN TOUCH: SUBTLE FLOATING CONVERSATION BUBBLE ANIMATION
+   GET IN TOUCH: MOBILE LAYOUT (< 768px)
+   Hide "Have something in mind?" prompts box on mobile only; keep social icons
+   cleanly aligned in a single horizontal row without wrapping or overflow.
    ============================================================================ */
 .contact-prompts-card {
     position: relative;
-    overflow: hidden;
-}
-
-.contact-prompts-content,
-.contact-prompts-connect {
-    position: relative;
-    z-index: 2;
-}
-
-.contact-floating-decor {
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    z-index: 1;
-    overflow: hidden;
-}
-
-.contact-float-bubble {
-    position: absolute;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    border-radius: 50%;
-    color: rgba(255, 219, 112, 0.38);
-    background: rgba(255, 219, 112, 0.06);
-    border: 1px solid rgba(255, 219, 112, 0.16);
-    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
-    will-change: transform, opacity;
-}
-
-.contact-float-bubble.bubble-a {
-    width: 34px;
-    height: 34px;
-    font-size: 0.85rem;
-    top: 14px;
-    right: 16px;
-    animation: contactBubbleFloatA 6.5s ease-in-out infinite;
-}
-
-.contact-float-bubble.bubble-b {
-    width: 26px;
-    height: 26px;
-    font-size: 0.68rem;
-    top: 44%;
-    right: 18px;
-    animation: contactBubbleFloatB 8s ease-in-out infinite;
-}
-
-.contact-float-bubble.bubble-c {
-    width: 22px;
-    height: 22px;
-    font-size: 0.62rem;
-    bottom: 24px;
-    left: 16px;
-    opacity: 0.5;
-    animation: contactBubbleFloatC 7.2s ease-in-out infinite;
-}
-
-.contact-float-dot {
-    position: absolute;
-    border-radius: 50%;
-    background: rgba(255, 219, 112, 0.35);
-    will-change: transform, opacity;
-}
-
-.contact-float-dot.dot-a {
-    width: 5px;
-    height: 5px;
-    top: 58px;
-    right: 58px;
-    animation: contactBubbleFloatB 5.8s ease-in-out infinite;
-}
-
-.contact-float-dot.dot-b {
-    width: 4px;
-    height: 4px;
-    bottom: 42%;
-    left: 24px;
-    opacity: 0.4;
-    animation: contactBubbleFloatA 6.8s ease-in-out infinite reverse;
-}
-
-.contact-float-dot.dot-c {
-    width: 6px;
-    height: 6px;
-    bottom: 18px;
-    right: 32px;
-    opacity: 0.25;
-    animation: contactBubbleFloatC 8.4s ease-in-out infinite;
-}
-
-@keyframes contactBubbleFloatA {
-    0%, 100% {
-        transform: translate3d(0, 0, 0) rotate(0deg);
-        opacity: 0.65;
-    }
-    50% {
-        transform: translate3d(-4px, -9px, 0) rotate(5deg);
-        opacity: 0.95;
-    }
-}
-
-@keyframes contactBubbleFloatB {
-    0%, 100% {
-        transform: translate3d(0, 0, 0) scale(1);
-        opacity: 0.45;
-    }
-    50% {
-        transform: translate3d(5px, -11px, 0) scale(1.06);
-        opacity: 0.8;
-    }
-}
-
-@keyframes contactBubbleFloatC {
-    0%, 100% {
-        transform: translate3d(0, 0, 0);
-        opacity: 0.35;
-    }
-    50% {
-        transform: translate3d(3px, -7px, 0);
-        opacity: 0.7;
-    }
 }
 
 @media (max-width: 767px) {
-    .contact-float-bubble.bubble-a {
-        width: 28px;
-        height: 28px;
-        font-size: 0.75rem;
-        top: 12px;
-        right: 12px;
+    .contact-prompts-content {
+        display: none !important;
     }
 
-    .contact-float-bubble.bubble-b {
-        width: 22px;
-        height: 22px;
-        font-size: 0.6rem;
-        top: 40%;
-        right: 12px;
+    .contact-compact-side {
+        padding: 16px 14px !important;
+        gap: 0 !important;
     }
 
-    .contact-float-bubble.bubble-c {
-        display: none;
+    .contact-compact-side .contact-prompts-connect {
+        border-top: none !important;
+        padding-top: 0 !important;
+        margin-top: 0 !important;
+        width: 100%;
+    }
+
+    .contact-social-grid {
+        display: flex !important;
+        flex-direction: row !important;
+        flex-wrap: nowrap !important;
+        align-items: center !important;
+        justify-content: space-between !important;
+        gap: clamp(4px, 1.8vw, 10px) !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        overflow: hidden !important;
+    }
+
+    .contact-social-tile {
+        width: clamp(32px, 10.5vw, 40px) !important;
+        height: clamp(32px, 10.5vw, 40px) !important;
+        min-width: 0 !important;
+        min-height: 0 !important;
+        flex: 0 0 auto !important;
+        font-size: clamp(0.8rem, 3.6vw, 0.98rem) !important;
     }
 }
 
@@ -9920,6 +9830,9 @@ img.img-hidden {
     .academic-static-card .academic-grade-badge {
         font-size: 0.72rem !important;
         padding: 3px 9px !important;
+        max-width: 100% !important;
+        white-space: normal !important;
+        word-break: break-word !important;
     }
 }
 
@@ -10153,9 +10066,7 @@ img.img-hidden {
 @media (prefers-reduced-motion: reduce) {
     .skills-two-panel.skills-emerge-stage .skills-details-list.skills-vertical-list .skills-detail-item.skills-vertical-row,
     .skills-accordion-collapse,
-    .skills-accordion-arrow,
-    .contact-float-bubble,
-    .contact-float-dot {
+    .skills-accordion-arrow {
         animation: none !important;
         transition: none !important;
     }

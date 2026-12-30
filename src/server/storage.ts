@@ -206,7 +206,7 @@ export interface ContactMessage {
   readAt?: string;
   notifiedAt?: string;
   emailDeliveryStatus?: 'sent' | 'not_configured' | 'failed';
-  emailProvider?: 'brevo' | 'resend';
+  emailProvider?: 'resend';
   emailError?: string;
   ip?: string;
 }
@@ -417,14 +417,15 @@ const ATTACHED_RESUME_URL = '';
 const FEATURED_PROJECTS_MIGRATION_KEY = 'featured_projects_v1_2026_11';
 const ATTACHED_RESUME_MIGRATION_KEY = 'attached_resume_mayur_hr_v1_2026_11_15';
 const PUBLICATION_DVC_MIGRATION_KEY = 'hbrp_publication_dvc_v1_2026_12';
+const ACADEMIC_CONTENT_UPDATE_KEY = 'academic_content_update_v1_2026_12';
+const ACADEMIC_DUAL_ORDER_KEY = 'academic_dual_order_v1_2026_12';
 
 const DVC_PUBLICATION_CERT_ID = 'cert_pub_dvc_hbrp_2027';
 
 function buildDvcPublicationCertificate(order = 1): CertificateItem {
   return {
     id: DVC_PUBLICATION_CERT_ID,
-    title:
-      'Digital Vision Companion: A Browser-Based AI Assistive Vision System for Object Detection, Text Reading and Audio Guidance for Visually Impaired Users',
+    title: 'Digital Vision Companion paper publication',
     issuer: 'HBRP Publication Pvt. Ltd.',
     year: '2027',
     category: 'Research Publication',
@@ -515,28 +516,90 @@ function applyContentMigrationsInMemory(
     changedResume = true;
   }
 
-  // 2. Update B.E. qualification degree & specialization if still using old values
-  const qualTarget = store.qualifications.find(
-    (q) =>
-      q.id === 'qual_003' ||
-      q.degree === 'Bachelor of Engineering in Information Science & Engineering' ||
-      q.specialization === 'Python & Web Development'
-  );
-  if (
-    qualTarget &&
-    (qualTarget.degree === 'Bachelor of Engineering in Information Science & Engineering' ||
-      qualTarget.specialization === 'Python & Web Development')
-  ) {
-    qualTarget.degree = 'Bachelor of Engineering';
-    qualTarget.specialization = 'Information Science & Engineering';
-    if (qualTarget.description) {
-      qualTarget.description = qualTarget.description.replace(
-        /Specializing in Python & Web Development/gi,
-        'Specializing in Information Science & Engineering'
-      );
+  // 2. Update academic background entries (one-time migration preserving IDs, marks, institutions, and order)
+  if (!appliedKeys.has(ACADEMIC_CONTENT_UPDATE_KEY)) {
+    const sslc = store.qualifications.find(
+      (q) =>
+        q.id === 'qual_001' ||
+        (q.degree || '').toLowerCase().includes('sslc') ||
+        (q.institution || '').toLowerCase().includes('swamy vivekananda')
+    );
+    if (sslc) {
+      sslc.description =
+        '• Fundamental concepts of Mathematics and Science.\n• Participation in science exhibitions and extracurricular activities.';
+      sslc.updatedAt = nowIso;
+      changedQualifications.push(sslc);
     }
-    qualTarget.updatedAt = nowIso;
-    changedQualifications.push(qualTarget);
+
+    const puc = store.qualifications.find(
+      (q) =>
+        q.id === 'qual_002' ||
+        (q.degree || '').toLowerCase().includes('pre-university') ||
+        (q.institution || '').toLowerCase().includes('sri vijaya')
+    );
+    if (puc) {
+      puc.specialization = 'PCMB';
+      puc.description =
+        '• Studied Physics, Chemistry, Mathematics & Biology.\n• Appeared for the Karnataka Common Entrance Test (KCET).';
+      puc.updatedAt = nowIso;
+      changedQualifications.push(puc);
+    }
+
+    const be = store.qualifications.find(
+      (q) =>
+        q.id === 'qual_003' ||
+        (q.degree || '').toLowerCase().includes('bachelor of engineering') ||
+        (q.institution || '').toLowerCase().includes('pes institute')
+    );
+    if (be) {
+      be.degree = 'Bachelor of Engineering';
+      be.specialization = 'Information Science & Engineering';
+      be.startYear = '2023';
+      be.endYear = '2027';
+      be.description =
+        '• Published research papers in technical and academic domains.\n• Actively participated in hackathons and coding competitions.';
+      be.updatedAt = nowIso;
+      changedQualifications.push(be);
+    }
+
+    appliedKeys.add(ACADEMIC_CONTENT_UPDATE_KEY);
+    newlyAppliedKeys.push(ACADEMIC_CONTENT_UPDATE_KEY);
+  }
+
+  // 2b. Ensure SSLC grade says "79.36% Aggregate" and seed default independent mobileOrder (Engineering -> PUC -> SSLC)
+  if (!appliedKeys.has(ACADEMIC_DUAL_ORDER_KEY)) {
+    const getDefaultMobileOrder = (q: QualificationItem): number => {
+      const text = `${q.degree || ''} ${q.institution || ''}`.toLowerCase();
+      if (text.includes('bachelor') || text.includes('b.e') || text.includes('engineering') || text.includes('pes')) return 1;
+      if (text.includes('puc') || text.includes('pre-university') || text.includes('sri vijaya') || text.includes('pcmb')) return 2;
+      if (text.includes('sslc') || text.includes('swamy') || text.includes('s.v.m.e') || text.includes('secondary school')) return 3;
+      return q.order || 99;
+    };
+
+    for (const q of store.qualifications) {
+      let modified = false;
+      const isSslc =
+        q.id === 'qual_001' ||
+        (q.degree || '').toLowerCase().includes('sslc') ||
+        (q.institution || '').toLowerCase().includes('swamy vivekananda');
+      if (isSslc && (q.grade || '').trim() === '79.36%') {
+        q.grade = '79.36% Aggregate';
+        modified = true;
+      }
+      if (typeof q.mobileOrder !== 'number' || !Number.isFinite(q.mobileOrder)) {
+        q.mobileOrder = getDefaultMobileOrder(q);
+        modified = true;
+      }
+      if (modified) {
+        q.updatedAt = nowIso;
+        if (!changedQualifications.some((existing) => existing.id === q.id)) {
+          changedQualifications.push(q);
+        }
+      }
+    }
+
+    appliedKeys.add(ACADEMIC_DUAL_ORDER_KEY);
+    newlyAppliedKeys.push(ACADEMIC_DUAL_ORDER_KEY);
   }
 
   // 3. One-time featured projects update (top 3 featured with full titles, no duplicates/deletions)
@@ -618,13 +681,16 @@ function applyContentMigrationsInMemory(
     newlyAppliedKeys.push(PUBLICATION_DVC_MIGRATION_KEY);
   }
 
-  // Strip deleted local personal media paths from existing DVC publication record (keep metadata intact)
+  // Strip deleted local personal media paths from existing DVC publication record and normalize title
   const dvcCert = store.certificates.find((c) => c.id === DVC_PUBLICATION_CERT_ID);
   if (dvcCert) {
     let dvcChanged = false;
-    if (dvcCert.title === 'Research Paper Publication – Digital Vision Companion') {
-      dvcCert.title =
-        'Digital Vision Companion: A Browser-Based AI Assistive Vision System for Object Detection, Text Reading and Audio Guidance for Visually Impaired Users';
+    if (
+      dvcCert.title === 'Research Paper Publication – Digital Vision Companion' ||
+      dvcCert.title ===
+        'Digital Vision Companion: A Browser-Based AI Assistive Vision System for Object Detection, Text Reading and Audio Guidance for Visually Impaired Users'
+    ) {
+      dvcCert.title = 'Digital Vision Companion paper publication';
       dvcChanged = true;
     }
     if ((dvcCert.driveLink || '').includes('/assets/aistudio/hbrp_publication_')) {

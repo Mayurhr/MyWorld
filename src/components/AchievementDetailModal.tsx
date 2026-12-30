@@ -236,39 +236,50 @@ export const AchievementDetailModal: React.FC<AchievementDetailModalProps> = ({
               )}
             </div>
 
-            {certificate.driveLink?.trim() && (
-              <div
-                style={{
-                  marginTop: '10px',
-                  display: 'flex',
-                  flexWrap: 'wrap',
-                  justifyContent: 'center',
-                  gap: '8px',
-                }}
-              >
-                {onOpenPdf && isPdfCertificate(certificate.driveLink) && (
-                  <button
-                    type="button"
-                    className="achievement-link-btn is-primary"
-                    style={{ display: 'inline-flex', fontSize: '0.8rem', padding: '7px 14px' }}
-                    onClick={() => onOpenPdf(certificate)}
-                  >
-                    <i className="fas fa-file-pdf" aria-hidden="true"></i>
-                    <span>View Original PDF</span>
-                  </button>
-                )}
-                <a
-                  href={certificate.driveLink}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="achievement-link-btn"
-                  style={{ display: 'inline-flex', fontSize: '0.8rem', padding: '7px 14px' }}
+            {(() => {
+              const showPdfBtn = Boolean(
+                certificate.driveLink?.trim() &&
+                  onOpenPdf &&
+                  isPdfCertificate(certificate.driveLink)
+              );
+              const showExternalBtn = Boolean(certificate.driveLink?.trim() && !isPub);
+              if (!showPdfBtn && !showExternalBtn) return null;
+              return (
+                <div
+                  style={{
+                    marginTop: '10px',
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    justifyContent: 'center',
+                    gap: '8px',
+                  }}
                 >
-                  <i className="fas fa-external-link-alt" aria-hidden="true"></i>
-                  <span>Open Original Document</span>
-                </a>
-              </div>
-            )}
+                  {showPdfBtn && (
+                    <button
+                      type="button"
+                      className="achievement-link-btn is-primary"
+                      style={{ display: 'inline-flex', fontSize: '0.8rem', padding: '7px 14px' }}
+                      onClick={() => onOpenPdf?.(certificate)}
+                    >
+                      <i className="fas fa-file-pdf" aria-hidden="true"></i>
+                      <span>View Original PDF</span>
+                    </button>
+                  )}
+                  {showExternalBtn && (
+                    <a
+                      href={certificate.driveLink}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="achievement-link-btn"
+                      style={{ display: 'inline-flex', fontSize: '0.8rem', padding: '7px 14px' }}
+                    >
+                      <i className="fas fa-external-link-alt" aria-hidden="true"></i>
+                      <span>Open Original Document</span>
+                    </a>
+                  )}
+                </div>
+              );
+            })()}
 
             {/* Event Photos Section (only shown when photos exist) */}
             {hasEventPhotos && (

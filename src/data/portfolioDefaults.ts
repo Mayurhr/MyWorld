@@ -9,6 +9,7 @@ export interface QualificationItem {
   location?: string;
   description?: string;
   order: number;
+  mobileOrder?: number;
   status: 'draft' | 'published';
   createdAt?: string;
   updatedAt?: string;
@@ -97,23 +98,25 @@ export const DEFAULT_QUALIFICATIONS: QualificationItem[] = [
     specialization: 'General Science & Mathematics',
     startYear: '2020',
     endYear: '2021',
-    grade: '79.36%',
+    grade: '79.36% Aggregate',
     location: 'Honnali, Davanagere',
-    description: 'Completed Secondary School Leaving Certificate (SSLC) with 79.36% (State Board).\n• Active participant in science exhibitions and cultural activities',
+    description: '• Fundamental concepts of Mathematics and Science.\n• Participation in science exhibitions and extracurricular activities.',
     order: 1,
+    mobileOrder: 3,
     status: 'published',
   },
   {
     id: 'qual_002',
     degree: 'Pre-University Course (PCMB)',
     institution: 'Sri Vijaya PU College',
-    specialization: 'PCMB (Physics, Chemistry, Mathematics, Biology)',
+    specialization: 'PCMB',
     startYear: '2021',
     endYear: '2023',
     grade: '88% Aggregate',
     location: 'Honnali, Karnataka',
-    description: 'Pre-University Course (PCMB) completed with 88% distinction.\n• Scored 88% in final examinations\n• Participant in Science and Mathematics forums',
+    description: '• Studied Physics, Chemistry, Mathematics & Biology.\n• Appeared for the Karnataka Common Entrance Test (KCET).',
     order: 2,
+    mobileOrder: 2,
     status: 'published',
   },
   {
@@ -122,11 +125,12 @@ export const DEFAULT_QUALIFICATIONS: QualificationItem[] = [
     institution: 'PES Institute of Technology and Management',
     specialization: 'Information Science & Engineering',
     startYear: '2023',
-    endYear: 'Present',
+    endYear: '2027',
     grade: '7.43 CGPA',
     location: 'Shivamogga, Karnataka',
-    description: "Currently pursuing Bachelor of Engineering in Information Science & Engineering.\n• Specializing in Information Science & Engineering\n• Participant in hackathons, seminars, and technical paper presentations",
+    description: '• Published research papers in technical and academic domains.\n• Actively participated in hackathons and coding competitions.',
     order: 3,
+    mobileOrder: 1,
     status: 'published',
   },
 ];

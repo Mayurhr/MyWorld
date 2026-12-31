@@ -7,6 +7,7 @@ import {
   isFirebaseAuthorizedAdmin,
   signInToFirebaseAdmin,
 } from '../../services/firebase';
+import { getStorageStatus, syncPortfolioStoreToFirestore } from '../../services/portfolioService';
 
 interface IncomingMessagePreview {
   id: string;
@@ -53,6 +54,8 @@ export const AdminLayout: React.FC = () => {
   );
   const [connectingCloud, setConnectingCloud] = useState<boolean>(false);
   const [cloudError, setCloudError] = useState<string | null>(null);
+  const [serverFirestoreActive, setServerFirestoreActive] = useState<boolean>(false);
+  const [syncNotice, setSyncNotice] = useState<string | null>(null);
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (fbUser) => {
@@ -63,15 +66,46 @@ export const AdminLayout: React.FC = () => {
     return () => unsub();
   }, []);
 
+  useEffect(() => {
+    if (!user) return;
+    let active = true;
+    getStorageStatus()
+      .then((status) => {
+        if (!active) return;
+        setServerFirestoreActive(status.mode === 'firestore');
+      })
+      .catch(() => {
+        if (!active) return;
+        setServerFirestoreActive(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [user]);
+
   const handleConnectCloudSync = async () => {
     if (connectingCloud) return;
     setConnectingCloud(true);
     setCloudError(null);
+    setSyncNotice(null);
     try {
       const fbUser = await signInToFirebaseAdmin();
       if (fbUser && isFirebaseAuthorizedAdmin(fbUser)) {
         setCloudConnected(true);
         setCloudEmail(fbUser.email || null);
+        // Non-destructive timestamp-aware sync: only pushes missing docs or strictly newer edits
+        try {
+          const result = await syncPortfolioStoreToFirestore(false);
+          if (result.operations > 0) {
+            setSyncNotice(`Synced ${result.operations} newer/missing record(s) to Cloud Firestore.`);
+          } else {
+            setSyncNotice('Cloud Firestore is already up to date.');
+          }
+        } catch (syncErr: any) {
+          setCloudError(
+            syncErr?.message || 'Connected to Google, but background sync encountered an error.'
+          );
+        }
       }
     } catch (err: any) {
       setCloudError(err?.message || 'Unable to connect Google Cloud Sync.');
@@ -637,9 +671,9 @@ export const AdminLayout: React.FC = () => {
 
         {/* Content Outlet */}
         <main className="admin-main-content">
-          {!cloudConnected ? (
+          {!cloudConnected && !serverFirestoreActive ? (
             <div
-              role="status"
+              role="alert"
               data-testid="cloud-sync-disconnected-banner"
               style={{
                 display: 'flex',
@@ -647,19 +681,19 @@ export const AdminLayout: React.FC = () => {
                 justifyContent: 'space-between',
                 flexWrap: 'wrap',
                 gap: '12px',
-                padding: '10px 14px',
+                padding: '12px 15px',
                 marginBottom: '18px',
                 borderRadius: '10px',
-                backgroundColor: 'rgba(245, 158, 11, 0.1)',
-                border: '1px solid rgba(245, 158, 11, 0.35)',
-                color: '#fcd34d',
+                backgroundColor: 'rgba(239, 68, 68, 0.1)',
+                border: '1px solid rgba(245, 158, 11, 0.45)',
+                color: '#fde68a',
                 fontSize: '0.82rem',
               }}
             >
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', maxWidth: '720px' }}>
                 <span>
-                  <i className="fas fa-cloud" style={{ marginRight: '7px' }}></i>
-                  <strong>Local preview mode:</strong> Connect Google to save edits persistently to Cloud Firestore so changes survive redeploys and update the live site immediately.
+                  <i className="fas fa-exclamation-triangle" style={{ marginRight: '7px', color: '#f59e0b' }}></i>
+                  <strong>Temporary preview storage only:</strong> Server Cloud Firestore credentials are not active, so edits made without Google Cloud Sync are written only to ephemeral container storage and may revert after a restart or redeploy. Connect Google to save permanently to Cloud Firestore.
                 </span>
                 {cloudError && (
                   <span style={{ color: '#fca5a5', fontSize: '0.76rem' }}>{cloudError}</span>
@@ -670,11 +704,11 @@ export const AdminLayout: React.FC = () => {
                 onClick={handleConnectCloudSync}
                 disabled={connectingCloud}
                 style={{
-                  padding: '6px 12px',
+                  padding: '7px 13px',
                   borderRadius: '8px',
-                  border: '1px solid rgba(255, 219, 112, 0.5)',
-                  backgroundColor: 'rgba(255, 219, 112, 0.15)',
-                  color: '#fde68a',
+                  border: '1px solid rgba(255, 219, 112, 0.55)',
+                  backgroundColor: 'rgba(255, 219, 112, 0.18)',
+                  color: '#fef08a',
                   fontSize: '0.78rem',
                   fontWeight: 600,
                   cursor: connectingCloud ? 'not-allowed' : 'pointer',
@@ -690,8 +724,9 @@ export const AdminLayout: React.FC = () => {
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',
-                gap: '6px',
-                padding: '4px 10px',
+                flexWrap: 'wrap',
+                gap: '8px',
+                padding: '5px 11px',
                 marginBottom: '14px',
                 borderRadius: '6px',
                 backgroundColor: 'rgba(16, 185, 129, 0.1)',
@@ -702,7 +737,14 @@ export const AdminLayout: React.FC = () => {
               }}
             >
               <i className="fas fa-check-circle"></i>
-              <span>Cloud Firestore Sync Active ({cloudEmail})</span>
+              <span>
+                {cloudConnected
+                  ? `Cloud Firestore Sync Active (${cloudEmail})`
+                  : 'Server Cloud Firestore Persistence Active'}
+              </span>
+              {syncNotice && (
+                <span style={{ color: '#a7f3d0', fontWeight: 500 }}>• {syncNotice}</span>
+              )}
             </div>
           )}
           <Outlet />

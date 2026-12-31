@@ -1136,7 +1136,7 @@
     "fileName": "Mayur_HR_resume.pdf",
     "status": "published"
   },
-  "lastUpdated": "2026-12-30T14:36:39.640Z",
+  "lastUpdated": "2026-12-31T11:23:14.887Z",
   "qualifications": [
     {
       "id": "qual_001",
@@ -4915,6 +4915,18 @@
       "engagementSeconds": 3,
       "metadata": {},
       "isTest": false
+    },
+    {
+      "id": "evt_1798716194887_4z8aad",
+      "eventType": "engagement_heartbeat",
+      "visitorId": "vid_my1grwut_5kowam2v",
+      "sessionId": "sid_mybgq9hi_gztkrx3e",
+      "timestamp": "2026-12-31T11:23:14.887Z",
+      "deviceCategory": "desktop",
+      "referrer": "aistudio.google.com",
+      "engagementSeconds": 4,
+      "metadata": {},
+      "isTest": false
     }
   ],
   "messages": [],
@@ -4923,7 +4935,8 @@
     "featured_projects_v1_2026_11",
     "attached_resume_mayur_hr_v1_2026_11_15",
     "hbrp_publication_dvc_v1_2026_12",
-    "academic_content_update_v1_2026_12"
+    "academic_content_update_v1_2026_12",
+    "academic_dual_order_v1_2026_12"
   ],
   "experiences": [],
   "siteSettings": {

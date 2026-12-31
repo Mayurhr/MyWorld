@@ -7990,16 +7990,28 @@ img.img-hidden {
 }
 
 .academic-static-card .academic-description-list {
-    list-style: disc;
-    padding-left: 18px;
+    list-style-type: disc !important;
+    list-style-position: outside !important;
+    padding-left: 20px !important;
+    margin: 2px 0 0 0 !important;
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 7px;
+    white-space: normal !important;
 }
 
 .academic-static-card .academic-description-list li {
+    display: list-item !important;
+    list-style-type: disc !important;
+    list-style-position: outside !important;
     color: var(--light-gray-70);
-    line-height: 1.48;
+    line-height: 1.5;
+    padding-left: 2px;
+}
+
+.academic-static-card .academic-description-list li::marker {
+    color: var(--orange-yellow-crayola, #ffdb70);
+    font-size: 0.95em;
 }
 
 .academic-card-footer {
@@ -8628,6 +8640,17 @@ img.img-hidden {
 .academic-static-card .academic-description {
     color: #c4c4cc !important;
     white-space: pre-line;
+}
+
+.academic-static-card ul.academic-description-list {
+    white-space: normal !important;
+}
+
+.academic-static-card ul.academic-description-list li {
+    color: #c4c4cc !important;
+    display: list-item !important;
+    list-style-type: disc !important;
+    list-style-position: outside !important;
 }
 
 /* ============================================================================
@@ -9818,8 +9841,13 @@ img.img-hidden {
 
     .academic-static-card .academic-description {
         font-size: 0.76rem !important;
-        line-height: 1.4 !important;
+        line-height: 1.42 !important;
         margin-bottom: 8px !important;
+    }
+
+    .academic-static-card ul.academic-description-list {
+        padding-left: 18px !important;
+        gap: 5px !important;
     }
 
     .academic-card-footer {

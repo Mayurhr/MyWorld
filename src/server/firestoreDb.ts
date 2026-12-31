@@ -77,48 +77,6 @@ function parseServiceAccountFromEnv(): {
     };
   }
 
-  const clientEmail = (process.env.FIREBASE_CLIENT_EMAIL || '').trim();
-  const privateKeyRaw = (process.env.FIREBASE_PRIVATE_KEY || '').trim();
-  const envProjectId = (process.env.FIREBASE_PROJECT_ID || '').trim();
-  if (clientEmail && privateKeyRaw) {
-    return {
-      serviceAccount: {
-        projectId: envProjectId || readAppletConfig().projectId,
-        clientEmail,
-        privateKey: privateKeyRaw.replace(/\\n/g, '\n'),
-      },
-      projectIdOverride: envProjectId || undefined,
-    };
-  }
-
-  const gacPath = (process.env.GOOGLE_APPLICATION_CREDENTIALS || '').trim();
-  if (gacPath) {
-    try {
-      if (fs.existsSync(gacPath)) {
-        const parsed = JSON.parse(fs.readFileSync(gacPath, 'utf-8')) as ServiceAccount & {
-          project_id?: string;
-          private_key?: string;
-        };
-        if (parsed.private_key) {
-          parsed.private_key = parsed.private_key.replace(/\\n/g, '\n');
-        }
-        return {
-          serviceAccount: parsed,
-          projectIdOverride: parsed.project_id,
-        };
-      }
-      return {
-        serviceAccount: null,
-        error: `GOOGLE_APPLICATION_CREDENTIALS points to missing file: ${gacPath}`,
-      };
-    } catch (err: any) {
-      return {
-        serviceAccount: null,
-        error: `Failed reading GOOGLE_APPLICATION_CREDENTIALS: ${err?.message || err}`,
-      };
-    }
-  }
-
   return {
     serviceAccount: null,
     error: 'Missing FIREBASE_SERVICE_ACCOUNT_JSON environment secret.',
@@ -131,16 +89,8 @@ let initAttempted = false;
 let initErrorReason: string | undefined;
 
 const appletCfg = readAppletConfig();
-const resolvedDatabaseId = (
-  process.env.FIREBASE_DATABASE_ID ||
-  appletCfg.firestoreDatabaseId ||
-  '(default)'
-).trim();
-let resolvedProjectId = (
-  process.env.FIREBASE_PROJECT_ID ||
-  appletCfg.projectId ||
-  ''
-).trim();
+const resolvedDatabaseId = (appletCfg.firestoreDatabaseId || '(default)').trim();
+let resolvedProjectId = (appletCfg.projectId || '').trim();
 
 export function initFirestoreAdmin(): Firestore | null {
   if (initAttempted) return adminDb;
@@ -154,8 +104,7 @@ export function initFirestoreAdmin(): Firestore | null {
   }
 
   try {
-    resolvedProjectId =
-      (process.env.FIREBASE_PROJECT_ID || projectIdOverride || appletCfg.projectId || '').trim();
+    resolvedProjectId = (projectIdOverride || appletCfg.projectId || '').trim();
 
     const existingApp = getApps().find((a) => a.name === 'portfolio-admin');
     adminApp =

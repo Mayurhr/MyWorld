@@ -896,7 +896,7 @@ app.post('/api/public/contact', async (req, res) => {
       }
     }
 
-    // Attempt real email delivery via configured provider (Brevo preferred; Resend preserved)
+    // Attempt real email delivery via Resend (free tier, server-side only)
     const emailResult = await sendContactNotificationEmail({
       id: newMsg.id,
       name: newMsg.name,
@@ -1118,7 +1118,7 @@ app.post('/api/admin/projects', requireAdminAuth, async (req, res) => {
     }
 
     saveStore(store);
-    res.json({ success: true, project: updatedItem });
+    res.json({ success: true, project: updatedItem, persistedTo: getStorageStatus().mode });
   } catch (err: any) {
     console.error('[Projects] Save error:', err);
     res.status(500).json({ error: err?.message || 'Failed to persist project.' });
@@ -1213,7 +1213,7 @@ app.post('/api/admin/certificates', requireAdminAuth, async (req, res) => {
     }
 
     saveStore(store);
-    res.json({ success: true, certificate: updatedItem });
+    res.json({ success: true, certificate: updatedItem, persistedTo: getStorageStatus().mode });
   } catch (err: any) {
     console.error('[Certificates] Save error:', err);
     res.status(500).json({ error: err?.message || 'Failed to persist certificate.' });
@@ -1289,7 +1289,7 @@ app.post('/api/admin/qualifications', requireAdminAuth, async (req, res) => {
     }
 
     saveStore(store);
-    res.json({ success: true, qualification: updatedItem });
+    res.json({ success: true, qualification: updatedItem, persistedTo: getStorageStatus().mode });
   } catch (err: any) {
     console.error('[Qualifications] Save error:', err);
     res.status(500).json({ error: err?.message || 'Failed to persist qualification.' });
@@ -1332,7 +1332,7 @@ app.post('/api/admin/qualifications/reorder', requireAdminAuth, async (req, res)
         ? (a.mobileOrder ?? a.order ?? 999) - (b.mobileOrder ?? b.order ?? 999)
         : (a.order ?? 999) - (b.order ?? 999)
     );
-    res.json({ success: true, mode, qualifications: sorted });
+    res.json({ success: true, mode, qualifications: sorted, persistedTo: getStorageStatus().mode });
   } catch (err: any) {
     console.error('[Qualifications] Reorder error:', err);
     res.status(500).json({ error: err?.message || 'Failed to reorder qualifications.' });
@@ -1418,7 +1418,7 @@ app.post('/api/admin/skill-category', requireAdminAuth, async (req, res) => {
     }
 
     saveStore(store);
-    res.json({ success: true, category: updatedItem });
+    res.json({ success: true, category: updatedItem, persistedTo: getStorageStatus().mode });
   } catch (err: any) {
     console.error('[Skills] Save category error:', err);
     res.status(500).json({ error: err?.message || 'Failed to persist skill category.' });
@@ -1483,7 +1483,7 @@ app.post('/api/admin/skill', requireAdminAuth, async (req, res) => {
     store.skillCategories[categoryIndex] = updatedCategory;
 
     saveStore(store);
-    res.json({ success: true, skill: updatedSkill, category: updatedCategory });
+    res.json({ success: true, skill: updatedSkill, category: updatedCategory, persistedTo: getStorageStatus().mode });
   } catch (err: any) {
     console.error('[Skills] Save skill error:', err);
     res.status(500).json({ error: err?.message || 'Failed to persist skill.' });
@@ -1561,7 +1561,7 @@ app.post('/api/admin/social-links', requireAdminAuth, async (req, res) => {
     }
 
     saveStore(store);
-    res.json({ success: true, link: updatedItem });
+    res.json({ success: true, link: updatedItem, persistedTo: getStorageStatus().mode });
   } catch (err: any) {
     console.error('[SocialLinks] Save error:', err);
     res.status(500).json({ error: err?.message || 'Failed to persist social link.' });
@@ -1638,7 +1638,7 @@ app.post('/api/admin/experiences', requireAdminAuth, async (req, res) => {
     }
 
     saveStore(store);
-    res.json({ success: true, experience: updatedItem });
+    res.json({ success: true, experience: updatedItem, persistedTo: getStorageStatus().mode });
   } catch (err: any) {
     console.error('[Experiences] Save error:', err);
     res.status(500).json({ error: err?.message || 'Failed to persist experience.' });
@@ -1686,7 +1686,7 @@ app.post('/api/admin/settings', requireAdminAuth, async (req, res) => {
       updatedAt: new Date().toISOString(),
     };
     await persistSiteSettingsInStore(nextSettings);
-    res.json({ success: true, settings: nextSettings });
+    res.json({ success: true, settings: nextSettings, persistedTo: getStorageStatus().mode });
   } catch (err: any) {
     console.error('[Settings] Save error:', err);
     res.status(500).json({ error: err?.message || 'Failed to persist site settings.' });
@@ -1732,7 +1732,7 @@ app.post('/api/admin/profile', requireAdminAuth, async (req, res) => {
     };
 
     await persistProfileInStore(updatedProfile);
-    res.json({ success: true, profile: updatedProfile });
+    res.json({ success: true, profile: updatedProfile, persistedTo: getStorageStatus().mode });
   } catch (err: any) {
     console.error('[Profile] Save error:', err);
     res.status(500).json({ error: err?.message || 'Failed to persist profile.' });
@@ -1794,7 +1794,7 @@ app.post('/api/admin/resume', requireAdminAuth, async (req, res) => {
     };
 
     await persistResumeInStore(updatedResume);
-    res.json({ success: true, resume: updatedResume });
+    res.json({ success: true, resume: updatedResume, persistedTo: getStorageStatus().mode });
   } catch (err: any) {
     console.error('[Resume] Save error:', err);
     res.status(500).json({ error: err?.message || 'Failed to persist resume.' });
@@ -2244,6 +2244,7 @@ app.get('/api/admin/storage-status', requireAdminAuth, (req, res) => {
   const storageStatus = getStorageStatus();
   res.json({
     ...storageStatus,
+    ephemeralWarning: storageStatus.mode !== 'firestore',
     authConfigured: isAuthConfigured(),
     mediaStorage: 'google-drive-links',
   });

@@ -275,9 +275,10 @@ function shouldPreferApiList<T extends { updatedAt?: string; createdAt?: string 
   }
   const fsMax = getMaxUpdatedTime(fsList);
   const apiMax = getMaxUpdatedTime(apiList);
-  if (apiMax > fsMax) return true;
-  if (fsMax > apiMax) return false;
-  return apiList.length > fsList.length;
+  // Only prefer the server list when it has a strictly newer updatedAt timestamp.
+  // Never fall back to apiList just because apiList.length > fsList.length,
+  // which would resurrect items deleted from Cloud Firestore from stale local JSON.
+  return apiMax > fsMax;
 }
 
 export interface StorageStatus {
@@ -680,13 +681,15 @@ export async function reorderQualifications(
 
   if (canWriteFirestoreAsAdmin() && updatedList.length > 0) {
     await ensureCollectionSeededInFirestore('qualifications');
-    for (const q of updatedList) {
-      if (!q?.id) continue;
-      try {
-        await setDoc(doc(db, 'qualifications', q.id), stripUndefinedDeep(q));
-      } catch (err) {
-        handleFirestoreError(err, OperationType.WRITE, `qualifications/${q.id}`);
+    try {
+      const batch = writeBatch(db);
+      for (const q of updatedList) {
+        if (!q?.id) continue;
+        batch.set(doc(db, 'qualifications', q.id), stripUndefinedDeep(q));
       }
+      await batch.commit();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, 'qualifications');
     }
   }
 
@@ -1096,10 +1099,10 @@ export async function getProfile(includeDrafts = false): Promise<ProfileData> {
   if (fsProfile && apiProfile) {
     const fsTime = new Date((fsProfile as ProfileData).updatedAt || 0).getTime();
     const apiTime = new Date((apiProfile as ProfileData).updatedAt || 0).getTime();
-    return apiTime >= fsTime ? apiProfile : fsProfile;
+    return apiTime > fsTime ? apiProfile : fsProfile;
   }
 
-  return apiProfile || fsProfile || DEFAULT_PROFILE;
+  return fsProfile || apiProfile || DEFAULT_PROFILE;
 }
 
 export async function saveProfile(profile: Partial<ProfileData>): Promise<ProfileData> {
@@ -1173,10 +1176,10 @@ export async function getResume(includeDrafts = false): Promise<ResumeData> {
   if (fsResume && apiResume) {
     const fsTime = new Date((fsResume as ResumeData).updatedAt || 0).getTime();
     const apiTime = new Date((apiResume as ResumeData).updatedAt || 0).getTime();
-    return apiTime >= fsTime ? apiResume : fsResume;
+    return apiTime > fsTime ? apiResume : fsResume;
   }
 
-  return apiResume || fsResume || DEFAULT_RESUME;
+  return fsResume || apiResume || DEFAULT_RESUME;
 }
 
 export async function saveResume(resume: Partial<ResumeData>): Promise<ResumeData> {
@@ -1362,7 +1365,7 @@ export async function getSiteSettings(): Promise<SiteSettings> {
   if (fsSettings && apiSettings) {
     const fsTime = new Date((fsSettings as SiteSettings).updatedAt || 0).getTime();
     const apiTime = new Date((apiSettings as SiteSettings).updatedAt || 0).getTime();
-    return fsTime > apiTime ? fsSettings : apiSettings;
+    return apiTime > fsTime ? apiSettings : fsSettings;
   }
 
   return fsSettings || apiSettings || DEFAULT_SITE_SETTINGS;

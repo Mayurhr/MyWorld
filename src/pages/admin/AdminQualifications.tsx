@@ -4,6 +4,7 @@ import {
   saveQualification,
   reorderQualifications,
   deleteQualification,
+  isFirestoreCloudConnected,
   QualificationItem,
 } from '../../services/portfolioService';
 
@@ -98,7 +99,13 @@ export const AdminQualifications: React.FC = () => {
     try {
       setSaving(true);
       await saveQualification(editingItem);
-      showNotification('success', `Qualification "${editingItem.degree}" saved successfully!`);
+      const savedToCloud = isFirestoreCloudConnected();
+      showNotification(
+        'success',
+        savedToCloud
+          ? `Qualification "${editingItem.degree}" saved to Cloud Firestore.`
+          : `Qualification "${editingItem.degree}" saved locally — connect Google above to persist permanently.`
+      );
       setIsModalOpen(false);
       setEditingItem(null);
       await fetchQualifications();
@@ -113,7 +120,13 @@ export const AdminQualifications: React.FC = () => {
     try {
       setSaving(true);
       await deleteQualification(id);
-      showNotification('success', 'Qualification deleted successfully.');
+      const savedToCloud = isFirestoreCloudConnected();
+      showNotification(
+        'success',
+        savedToCloud
+          ? 'Qualification deleted from Cloud Firestore.'
+          : 'Qualification deleted locally — connect Google above to persist permanently.'
+      );
       setDeletingId(null);
       await fetchQualifications();
     } catch (err: any) {
@@ -151,11 +164,16 @@ export const AdminQualifications: React.FC = () => {
     try {
       setReordering(true);
       await reorderQualifications(mode, orderedIds);
+      const savedToCloud = isFirestoreCloudConnected();
+      const baseMsg =
+        mode === 'mobile'
+          ? 'Mobile academic order saved (Desktop order unchanged)'
+          : 'Desktop academic order saved (Mobile order unchanged)';
       showNotification(
         'success',
-        mode === 'mobile'
-          ? 'Mobile academic order saved (Desktop order unchanged).'
-          : 'Desktop academic order saved (Mobile order unchanged).'
+        savedToCloud
+          ? `${baseMsg} — synced to Cloud Firestore.`
+          : `${baseMsg} — saved locally only; connect Google above to persist permanently.`
       );
     } catch (err: any) {
       showNotification('error', err?.message || 'Failed to update display order');

@@ -74,7 +74,7 @@ function getEnvCredentialSpec(): {
   plainPassword: string;
   fingerprint: string;
 } {
-  const username = (process.env.ADMIN_EMAIL || process.env.ADMIN_USERNAME || '').trim();
+  const username = (process.env.ADMIN_EMAIL || '').trim();
   const passwordHash = (process.env.ADMIN_PASSWORD_HASH || '').trim();
   const plainPassword = process.env.ADMIN_PASSWORD || '';
 

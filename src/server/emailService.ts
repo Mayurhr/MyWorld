@@ -113,7 +113,6 @@ export function getContactEmailConfig(): ContactEmailConfig {
   const resendApiKey = (process.env.RESEND_API_KEY || '').trim();
   const rawToEmail = (
     process.env.CONTACT_RECEIVER_EMAIL ||
-    process.env.CONTACT_TO_EMAIL ||
     process.env.ADMIN_EMAIL ||
     DEFAULT_NOTIFICATION_RECIPIENT
   ).trim();
